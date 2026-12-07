@@ -152,6 +152,7 @@ def cite_bundle(tmp_path: Path):
         "Abstract\nWe found that patients with type 2 dia-\nbetes had a significantly higher incidence of "
         "retinopathy (41/120, 34.2%) compared with controls.\nThe classi\ufb01cation model achieved an AUC of 0.81.",
         "Results\nMortality was reduced by 12% in the treatment arm (HR 0.88, 95% CI 0.79-0.98).",
+        "Discussion\nIn the registry, the response rate was 1. 25% overall.",
     )
     pd.DataFrame({"id": [f"S{i}" for i in range(10)], "x": range(10)}).to_csv(p / "data" / "d.csv", index=False)
     (p / "data" / "run.py").write_text("import pandas as pd\ndf = pd.read_csv('data/d.csv')\nprint(df['x'].mean())\n")
@@ -171,6 +172,7 @@ def _c(**kw) -> Citation:
         _c(file="paper.pdf", page=1, location="p1", quote="The classification model achieved an AUC of 0.81"),
         _c(file="paper.pdf", page=1, location="p1", quote="We found that patients ... compared with controls"),
         _c(file="paper.pdf", page=2, location="p2", quote="HR 0.88, 95% CI 0.79\u20130.98"),
+        _c(file="paper.pdf", page=3, location="p3", quote="the response rate was 1.25% overall"),
         _c(file="data/d.csv", location="col", quote="S3"),
         _c(file="data/run.py", line_start=2, line_end=3, location="L2-3", quote="pd.read_csv('data/d.csv')"),
     ],
@@ -261,6 +263,13 @@ def test_excel_duplicate_headers_are_disambiguated(tmp_path: Path):
     assert prof.columns == ["gene", "value", "value.1"] and prof.rows == 2
 
 
+def test_excel_title_row_with_year_is_not_taken_as_header(tmp_path: Path):
+    _, prof = _excel_profile(
+        tmp_path, [["Supplementary Table 1", 2019, None], ["id", "age", "notes"], ["A1", 61, None], ["A2", 70, None]]
+    )
+    assert prof.columns == ["id", "age", "notes"] and prof.rows == 2 and prof.missing_cells == 2
+
+
 def test_reproduction_script_matches_ingested_excel_profile(tmp_path: Path):
     bundle, prof = _excel_profile(
         tmp_path, [["Supplementary Table 2", None, None], [None, None, None], ["id", "age", "outcome"],
@@ -270,6 +279,7 @@ def test_reproduction_script_matches_ingested_excel_profile(tmp_path: Path):
         paper_folder=bundle.folder, script_code=build_deterministic_data_script(bundle), script_name="repro.py"
     )
     assert log.status == "passed", log.stderr
+    assert "paper_auditor" not in build_deterministic_data_script(bundle)
     sheet = next(iter(json.loads(log.stdout)["table.xlsx"].values()))
     assert (sheet["rows"], sheet["cols"], sheet["missing_cells"]) == (prof.rows, len(prof.columns), prof.missing_cells)
 

@@ -8,6 +8,7 @@ the real indexed files of the supplied collection before entering a ReviewDossie
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from paper_auditor.ingestion.collection_loader import (
     CollectionBundle,
@@ -17,30 +18,146 @@ from paper_auditor.ingestion.collection_loader import (
 )
 from paper_auditor.schemas import Citation
 
+_PUNCT_MAP = str.maketrans(
+    {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2212": "-",
+        "\u00a0": " ",
+        "\u00ad": "",
+    }
+)
+_ELLIPSIS_RE = re.compile(r"\s*(?:\.\.\.|\u2026|\[\.\.\.\])\s*")
+MIN_QUOTE_ALNUM = 4
+_LOST_GLYPH_RE = re.compile(r"(?<=[a-z])[?\ufffd](?=[a-z])")
+_LIGATURE_RE = re.compile(r"ffi|ffl|ff|fi|fl")
 
-def _extract_anchor_tokens(quote: str) -> list[str]:
-    """Extract strong numeric or multi-character tokens for resilient quote verification."""
-    nums = re.findall(r"\d+(?:\.\d+)?%?", quote)
-    words = [w for w in re.findall(r"[a-zA-Z0-9_-]{5,}", quote.lower()) if w not in ("table", "figure", "paper")]
-    return nums[:4] + words[:5]
+
+def _canonical(text: str) -> str:
+    """NFKC (ligatures), unified quotes/dashes, joined line-break hyphenation, collapsed spaces."""
+    t = unicodedata.normalize("NFKC", text).translate(_PUNCT_MAP)
+    t = re.sub(r"(\w)-[ \t]*\n[ \t]*(\w)", r"\1\2", t)
+    # A number ending a line ("n = 12.\n2 Methods") is not a decimal split across lines.
+    t = re.sub(r"(?<=\d)\.[ \t]*\n", " .\n", t)
+    return normalize_text(t)
+
+
+_NUMERIC_MARKS = (
+    (re.compile(r"(?<=\d)\. ?(?=\d)"), "d"),
+    (re.compile(r"(?<![0-9a-z])-(?=\.?\d)"), "m"),
+    (re.compile(r"<"), " lt "),
+    (re.compile(r">"), " gt "),
+    (re.compile(r"="), " eq "),
+    (re.compile(r"\u00b1"), " pm "),
+    (re.compile(r"%"), " pc "),
+)
+
+
+def _tokens(text: str) -> str:
+    """Space-separated alphanumeric tokens; keeps marks that change a number's meaning (1.25 vs 1, 25; <; -)."""
+    for pattern, repl in _NUMERIC_MARKS:
+        text = pattern.sub(repl, text)
+    return re.sub(r"[^0-9a-z]+", " ", text).strip()
+
+
+def trim_quote(text: str, limit: int) -> str:
+    """Cut a quote at a word boundary so it still matches the source on whole tokens."""
+    if len(text) <= limit:
+        return text
+    cut = text[: limit + 1].rsplit(None, 1)[0]
+    return cut if cut else text[:limit]
+
+
+def _has_quote(quote: str) -> bool:
+    return len(_tokens(_canonical(quote or "")).replace(" ", "")) >= MIN_QUOTE_ALNUM
+
+
+def _segment_found(seg_tokens: str, padded_target: str, start: int) -> int:
+    """End offset of the segment matched on whole-token boundaries, or -1 if absent."""
+    if not seg_tokens:
+        return start
+    idx = padded_target.find(f" {seg_tokens} ", start)
+    return -1 if idx < 0 else idx + len(seg_tokens) + 1
 
 
 def _quote_matches_text(quote: str, target_text: str) -> bool:
-    if not quote or len(quote.strip()) < 4:
-        return True  # File/page existence check only when no quote string supplied
-    q_norm = normalize_text(quote)
-    t_norm = normalize_text(target_text)
-    if q_norm in t_norm:
+    """Verbatim match only: every token of the quote must appear in order, on token boundaries.
+
+    Tolerated: case, whitespace/punctuation between tokens, ligatures, curly quotes, dash variants,
+    PDF line-break hyphenation, and explicit ellipses ("...") between verbatim segments.
+    """
+    q_canon = _canonical(quote or "")
+    t_canon = _canonical(target_text)
+    if not _tokens(q_canon):
+        return False
+    if not _has_quote(quote):
+        return f" {_tokens(q_canon)} " in f" {_tokens(t_canon)} "
+    if _segments_in_order(q_canon, _tokens(t_canon)):
         return True
-    # Check 60-char prefix or suffix (handles minor hyphenation/line-wrap artifacts in PDFs)
-    if len(q_norm) >= 25 and (q_norm[:40] in t_norm or q_norm[-40:] in t_norm):
-        return True
-    # Fallback: at least 75% of anchor tokens must appear on that exact page/slice
-    anchors = _extract_anchor_tokens(quote)
-    if len(anchors) >= 3:
-        hits = sum(1 for tok in anchors if tok.lower() in t_norm)
-        return (hits / len(anchors)) >= 0.75
+    if _LOST_GLYPH_RE.search(t_canon):
+        # Ligature glyphs the PDF font could not map (e.g. "classi?cation" for "classification").
+        lossy_t = _LIGATURE_RE.sub("", _tokens(_LOST_GLYPH_RE.sub("", t_canon)))
+        return _segments_in_order(q_canon, lossy_t, lambda seg: _LIGATURE_RE.sub("", seg))
     return False
+
+
+def _code_quote_matches(quote: str, code: str) -> bool:
+    """Code is quoted exactly (operators and punctuation included); only whitespace runs are collapsed."""
+    pos = 0
+    flat = " ".join(code.split())
+    segments = [" ".join(seg.split()) for seg in _ELLIPSIS_RE.split(quote or "")]
+    if not any(segments):
+        return False
+    for seg in segments:
+        idx = flat.find(seg, pos)
+        if idx < 0:
+            return False
+        pos = idx + len(seg)
+    return True
+
+
+def _segments_in_order(q_canon: str, t_tokens: str, transform=lambda seg: seg) -> bool:
+    padded = f" {t_tokens} "
+    pos = 0
+    for segment in _ELLIPSIS_RE.split(q_canon):
+        pos = _segment_found(transform(_tokens(segment)), padded, pos)
+        if pos < 0:
+            return False
+    return True
+
+
+def _table_search_text(sheets: list) -> str:
+    parts: list[str] = []
+    for sh in sheets:
+        parts.append(sh.sheet_name)
+        parts.extend(str(c) for c in sh.columns)
+        for row in sh.sample_rows:
+            parts.append(" ".join(f"{k} {v}" for k, v in row.items()))
+            parts.append(" ".join(str(v) for v in row.values()))
+        for col, stats in sh.numeric_summary.items():
+            parts.append(f"{col} " + " ".join(f"{k} {v}" for k, v in stats.items()))
+        parts.extend(sorted(sh.id_tokens))
+    return "\n".join(parts)
+
+
+RAW_TABLE_MAX_BYTES = 256 * 1024
+
+
+def _raw_table_text(bundle: PaperBundle, rel_path: str) -> str:
+    """Full text of a small delimited file, so rows beyond the indexed sample stay quotable."""
+    path = bundle.folder / rel_path
+    if path.suffix.lower() not in (".csv", ".tsv") or not path.is_file():
+        return ""
+    if path.stat().st_size > RAW_TABLE_MAX_BYTES:
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _resolve_file_path(bundle: PaperBundle, cited_file: str) -> str | None:
@@ -70,7 +187,7 @@ def _verify_pdf_citation(
     # 1. Check cited page first
     if page_num is not None and 1 <= page_num <= len(pdf.pages):
         p_obj = pdf.pages[page_num - 1]
-        if _quote_matches_text(citation.quote, p_obj.text):
+        if _has_quote(citation.quote) and _quote_matches_text(citation.quote, p_obj.text):
             return citation.model_copy(
                 update={
                     "file": pdf.rel_path,
@@ -81,7 +198,7 @@ def _verify_pdf_citation(
             )
 
     # 2. Relocate quote to its true page if LLM cited an off-by-one page number
-    if citation.quote and len(citation.quote.strip()) >= 8:
+    if _has_quote(citation.quote):
         for p_obj in pdf.pages:
             if _quote_matches_text(citation.quote, p_obj.text):
                 return citation.model_copy(
@@ -95,7 +212,7 @@ def _verify_pdf_citation(
         return None  # Quote does NOT exist anywhere in PDF -> strip!
 
     # 3. No quote provided, but valid page exists
-    if page_num is not None and 1 <= page_num <= len(pdf.pages):
+    if not citation.quote.strip() and page_num is not None and 1 <= page_num <= len(pdf.pages):
         p_obj = pdf.pages[page_num - 1]
         return citation.model_copy(
             update={
@@ -114,6 +231,8 @@ def verify_citation(
     collection: CollectionBundle | None = None,
 ) -> Citation | None:
     """Deterministically verify a citation against real files; return None if fabricated."""
+    if citation.quote and not citation.quote.strip():
+        citation = citation.model_copy(update={"quote": ""})
     target_bundle = bundle
     if collection is not None and citation.paper_id != bundle.paper_id:
         found = next((p for p in collection.papers if p.paper_id == citation.paper_id), None)
@@ -149,13 +268,21 @@ def verify_citation(
                 return None
         else:
             sheet_obj = matching_sheets[0]
+        quote_ok = False
+        if citation.quote:
+            # Indexed profile first, then the raw text of small CSV/TSV files.
+            if not _quote_matches_text(
+                citation.quote, _table_search_text([sheet_obj])
+            ) and not _quote_matches_text(citation.quote, _raw_table_text(target_bundle, resolved_file)):
+                return None
+            quote_ok = True
+        descriptor = f"Sheet '{sheet_obj.sheet_name}' ({sheet_obj.rows} rows x {sheet_obj.cols} cols)"
         return citation.model_copy(
             update={
                 "paper_id": target_bundle.paper_id,
                 "file": resolved_file,
                 "sheet": sheet_obj.sheet_name,
-                "location": citation.location
-                or f"Sheet '{sheet_obj.sheet_name}' ({sheet_obj.rows} rows x {sheet_obj.cols} cols)",
+                "location": (citation.location or descriptor) if quote_ok else descriptor,
                 "verified": True,
             }
         )
@@ -168,14 +295,16 @@ def verify_citation(
         end = citation.line_end or start
         if start is not None and (start < 1 or start > n_lines):
             return None
+        if start is not None and end is not None and (end < start or end > n_lines):
+            return None
         if start is not None and end is not None:
-            snippet = "\n".join(code_obj.lines[start - 1 : min(n_lines, end + 2)])
-            if citation.quote and not _quote_matches_text(citation.quote, snippet):
+            snippet = "\n".join(code_obj.lines[start - 1 : end])
+            if citation.quote and not _code_quote_matches(citation.quote, snippet):
                 return None
             loc = f"Lines {start}-{end}" if end != start else f"Line {start}"
         else:
             full_code = "\n".join(code_obj.lines)
-            if citation.quote and not _quote_matches_text(citation.quote, full_code):
+            if citation.quote and not _code_quote_matches(citation.quote, full_code):
                 return None
             loc = citation.location or f"1-{n_lines} lines"
         return citation.model_copy(

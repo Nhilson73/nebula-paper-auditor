@@ -6,6 +6,8 @@ from paper_auditor.schemas import Citation, CollectionSummary, ReviewDossier, Ru
 
 
 def _fmt_citation(c: Citation) -> str:
+    if not c.verified:
+        return f"_{c.location}_"
     parts = [f"`{c.paper_id}`", f"`{c.file}`", c.location]
     base = " | ".join(parts)
     if c.quote:

@@ -20,6 +20,30 @@ _KNOWN_COHORT_PATTERNS = [
 ]
 
 
+_BOILERPLATE_STEMS = {
+    "readme",
+    "license",
+    "licence",
+    "copying",
+    "notice",
+    "citation",
+    "contributing",
+    "changelog",
+    "authors",
+    "requirements",
+    ".gitkeep",
+}
+_EMPTY_SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+_REFERENCES_HEADING_RE = re.compile(
+    r"(?im)^\s*(?:\d+\.?\s*)?(?:references|bibliography|literature cited|works cited)\s*:?\s*$"
+)
+
+
+def _is_boilerplate(rel_path: str, sha: str) -> bool:
+    stem = rel_path.rsplit("/", 1)[-1].lower().split(".")[0] or rel_path.rsplit("/", 1)[-1].lower()
+    return sha == _EMPTY_SHA256 or stem in _BOILERPLATE_STEMS
+
+
 def detect_shared_data_studies(collection: CollectionBundle) -> list[SharedDataCluster]:
     """Detect papers sharing datasets via file SHA-256, tabular column/ID overlap, and cohort IDs."""
     clusters: list[SharedDataCluster] = []
@@ -28,7 +52,7 @@ def detect_shared_data_studies(collection: CollectionBundle) -> list[SharedDataC
     hash_map: dict[str, list[tuple[str, str]]] = {}
     for p in collection.papers:
         for rel, h in p.file_hashes.items():
-            if rel.lower() == "readme.md":
+            if _is_boilerplate(rel, h):
                 continue
             hash_map.setdefault(h, []).append((p.paper_id, rel))
 
@@ -56,10 +80,19 @@ def detect_shared_data_studies(collection: CollectionBundle) -> list[SharedDataC
                 )
             )
 
-    # 2. Tabular column schema & sample-ID / UUID overlap across different papers
+    identical_pairs = {
+        (pa_id, ra, pb_id, rb)
+        for entries in hash_map.values()
+        for pa_id, ra in entries
+        for pb_id, rb in entries
+        if pa_id != pb_id
+    }
+
+    # 2. Tabular column schema & sample-ID / UUID overlap (strongest sheet pair per paper pair)
     for i in range(len(collection.papers)):
         for j in range(i + 1, len(collection.papers)):
             pa, pb = collection.papers[i], collection.papers[j]
+            best: tuple[float, int, SharedDataCluster] | None = None
             for ta in pa.tabular_profiles:
                 cols_a = {c.lower() for c in ta.columns if not c.lower().startswith("unnamed")}
                 for tb in pb.tabular_profiles:
@@ -68,9 +101,10 @@ def detect_shared_data_studies(collection: CollectionBundle) -> list[SharedDataC
                         union = cols_a | cols_b
                         jaccard = len(cols_a & cols_b) / max(1, len(union))
                         id_overlap = len(ta.id_tokens & tb.id_tokens)
-                        if jaccard >= 0.5 or id_overlap >= 10:
-                            clusters.append(
-                                SharedDataCluster(
+                        if (jaccard >= 0.5 or id_overlap >= 10) and (
+                            pa.paper_id, ta.rel_path, pb.paper_id, tb.rel_path
+                        ) not in identical_pairs:
+                            candidate = SharedDataCluster(
                                     papers=[pa.paper_id, pb.paper_id],
                                     evidence_type="column_and_id_overlap",
                                     details=(
@@ -94,8 +128,11 @@ def detect_shared_data_studies(collection: CollectionBundle) -> list[SharedDataC
                                             verified=True,
                                         ),
                                     ],
-                                )
                             )
+                            if best is None or (jaccard, id_overlap) > best[:2]:
+                                best = (jaccard, id_overlap, candidate)
+            if best is not None:
+                clusters.append(best[2])
 
     # 3. Shared named clinical cohorts / accession IDs across papers
     for label, pattern in _KNOWN_COHORT_PATTERNS:
@@ -125,7 +162,13 @@ def _find_pattern_in_paper(bundle: PaperBundle, regex: re.Pattern[str]) -> Citat
     pdfs = ([bundle.main_pdf] if bundle.main_pdf else []) + list(bundle.supplement_pdfs)
     for pdf in pdfs:
         for page in pdf.pages:
-            m = regex.search(page.text)
+            if page.section.lower().startswith(("reference", "bibliograph")):
+                break
+            text = page.text
+            heading = _REFERENCES_HEADING_RE.search(text)
+            if heading:
+                text = text[: heading.start()]
+            m = regex.search(text)
             if m:
                 return Citation(
                     paper_id=bundle.paper_id,
@@ -135,7 +178,18 @@ def _find_pattern_in_paper(bundle: PaperBundle, regex: re.Pattern[str]) -> Citat
                     quote=m.group(0),
                     verified=True,
                 )
+            if heading:
+                break
     return None
+
+
+_GENERIC_TOKENS = {
+    "about", "abstract", "after", "among", "analysis", "associated", "based", "before", "between",
+    "cases", "compared", "control", "controls", "could", "found", "group", "groups", "higher", "lower",
+    "methods", "model", "other", "participants", "patients", "results", "showed", "significant",
+    "significantly", "studies", "study", "subjects", "their", "there", "these", "those", "total",
+    "using", "which", "while", "within",
+}
 
 
 def detect_deterministic_conflicts(
@@ -146,20 +200,23 @@ def detect_deterministic_conflicts(
     pos_cues = ("increase", "improved", "higher", "associated with risk", "elevated", "enables", "sensitive")
     neg_cues = ("no significant", "did not improve", "lower", "reduced", "failed", "not associated", "minimal")
 
+    pos_re = re.compile(r"\b(?:" + "|".join(map(re.escape, pos_cues)) + r")\b")
+    neg_re = re.compile(r"\b(?:" + "|".join(map(re.escape, neg_cues)) + r")\b")
+
     for i in range(len(dossiers)):
         for j in range(i + 1, len(dossiers)):
             da, db = dossiers[i], dossiers[j]
             for ca in da.main_claims[:8]:
                 ta = ca.claim.lower()
-                tokens_a = {w for w in re.findall(r"[a-z0-9]{5,}", ta)}
+                tokens_a = {w for w in re.findall(r"[a-z0-9]{5,}", ta)} - _GENERIC_TOKENS
                 for cb in db.main_claims[:8]:
                     tb = cb.claim.lower()
-                    tokens_b = {w for w in re.findall(r"[a-z0-9]{5,}", tb)}
+                    tokens_b = {w for w in re.findall(r"[a-z0-9]{5,}", tb)} - _GENERIC_TOKENS
                     shared = tokens_a & tokens_b
                     if len(shared) < 2:
                         continue
-                    a_pos, a_neg = any(c in ta for c in pos_cues), any(c in ta for c in neg_cues)
-                    b_pos, b_neg = any(c in tb for c in pos_cues), any(c in tb for c in neg_cues)
+                    a_pos, a_neg = bool(pos_re.search(ta)), bool(neg_re.search(ta))
+                    b_pos, b_neg = bool(pos_re.search(tb)), bool(neg_re.search(tb))
                     if (a_pos and b_neg) or (a_neg and b_pos):
                         cites = [
                             c for c in (ca.source_citation, cb.source_citation) if c.verified

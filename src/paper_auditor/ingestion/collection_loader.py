@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 import pymupdf
 
+from paper_auditor.ingestion.tables import promote_header_row
+
 logger = logging.getLogger(__name__)
 
 _GENERIC_PDF_TITLES = {
@@ -272,6 +274,18 @@ def _profile_dataframe(
     )
 
 
+MAX_TABLE_ROWS = 50_000
+
+
+def _cap_rows(df: pd.DataFrame, label: str, warnings: list[str]) -> pd.DataFrame:
+    if len(df) > MAX_TABLE_ROWS:
+        warnings.append(
+            f"{label} has more than {MAX_TABLE_ROWS:,} rows; only the first {MAX_TABLE_ROWS:,} were profiled."
+        )
+        return df.iloc[:MAX_TABLE_ROWS]
+    return df
+
+
 def parse_tabular_file(path: Path, rel_path: str) -> tuple[list[TabularSheetProfile], list[str]]:
     """Parse CSV, TSV, Excel (.xlsx/.xls all sheets via fast calamine), or R (.rda/.RData/.rds)."""
     ext = path.suffix.lower()
@@ -281,7 +295,8 @@ def parse_tabular_file(path: Path, rel_path: str) -> tuple[list[TabularSheetProf
     try:
         if ext in (".csv", ".tsv"):
             sep = "\t" if ext == ".tsv" else None
-            df = pd.read_csv(path, sep=sep, engine="python", nrows=50000)
+            df = pd.read_csv(path, sep=sep, engine="python", nrows=MAX_TABLE_ROWS + 1)
+            df = _cap_rows(df, rel_path, warnings)
             profiles.append(_profile_dataframe(df, rel_path=rel_path, sheet_name="main"))
         elif ext in (".xlsx", ".xls"):
             # Rust-backed calamine reads 23MB .xlsx and legacy .xls ~15-20x faster than openpyxl
@@ -291,7 +306,8 @@ def parse_tabular_file(path: Path, rel_path: str) -> tuple[list[TabularSheetProf
                 xl = pd.ExcelFile(path)
             for sheet in xl.sheet_names[:20]:
                 try:
-                    df = pd.read_excel(xl, sheet_name=sheet, nrows=50000)
+                    raw = pd.read_excel(xl, sheet_name=sheet, header=None, nrows=MAX_TABLE_ROWS + 16)
+                    df = _cap_rows(promote_header_row(raw), f"{rel_path} [sheet '{sheet}']", warnings)
                     if not df.empty:
                         profiles.append(_profile_dataframe(df, rel_path=rel_path, sheet_name=str(sheet)))
                 except Exception as exc:  # noqa: BLE001
@@ -401,10 +417,14 @@ def _discover_paper_folders(collection_root: Path) -> list[tuple[str, Path]]:
         if has_pdf or has_content:
             paper_folders.append((d.name, d))
 
-    # Fallback: flat directory of PDFs
-    if not paper_folders:
-        for pdf in sorted(collection_root.glob("*.pdf")):
-            paper_folders.append((pdf.stem, pdf))
+    # Loose PDFs at the root are papers too (flat collection or mixed folders + PDFs)
+    folder_ids = {pid for pid, _ in paper_folders}
+    for pdf in sorted(collection_root.glob("*.pdf")):
+        pid, n = pdf.stem, 1
+        while pid in folder_ids:
+            pid, n = f"{pdf.stem}_pdf{'' if n == 1 else n}", n + 1
+        folder_ids.add(pid)
+        paper_folders.append((pid, pdf))
     return paper_folders
 
 
@@ -420,16 +440,30 @@ def _extract_readme_title(text_files: list[TextFileIndex]) -> str:
     return ""
 
 
+def _text_layer_warning(pdf_idx: PdfDocumentIndex) -> str | None:
+    chars = sum(len(pg.text.strip()) for pg in pdf_idx.pages)
+    if chars < 40:
+        return (
+            f"PDF {pdf_idx.rel_path} has no extractable text layer ({len(pdf_idx.pages)} pages, "
+            f"{chars} characters); it is likely a scanned image and offline OCR is not available."
+        )
+    return None
+
+
 def _load_single_paper(paper_id: str, entry_path: Path, max_pdf_pages: int) -> PaperBundle:
     if entry_path.is_file() and entry_path.suffix.lower() == ".pdf":
-        pdf_idx = parse_pdf(entry_path, rel_path=entry_path.name, max_pages=max_pdf_pages)
-        return PaperBundle(
-            paper_id=paper_id,
-            folder=entry_path.parent,
-            title=pdf_idx.title,
-            main_pdf=pdf_idx,
-            file_hashes={entry_path.name: pdf_idx.sha256},
-        )
+        bundle = PaperBundle(paper_id=paper_id, folder=entry_path.parent, title=paper_id)
+        bundle.file_hashes[entry_path.name] = sha256_file(entry_path)
+        try:
+            pdf_idx = parse_pdf(entry_path, rel_path=entry_path.name, max_pages=max_pdf_pages)
+            bundle.main_pdf = pdf_idx
+            bundle.title = pdf_idx.title or paper_id
+            warn = _text_layer_warning(pdf_idx)
+            if warn:
+                bundle.parse_warnings.append(warn)
+        except Exception as exc:  # noqa: BLE001
+            bundle.parse_warnings.append(f"Failed to parse PDF {entry_path.name}: {exc}")
+        return bundle
 
     bundle = PaperBundle(paper_id=paper_id, folder=entry_path, title=paper_id)
     all_files = sorted(
@@ -465,6 +499,9 @@ def _load_single_paper(paper_id: str, entry_path: Path, max_pdf_pages: int) -> P
     for idx, (pdf_path, rel) in enumerate(pdf_candidates):
         try:
             pdf_idx = parse_pdf(pdf_path, rel_path=rel, max_pages=max_pdf_pages)
+            warn = _text_layer_warning(pdf_idx)
+            if warn:
+                bundle.parse_warnings.append(warn)
             if idx == 0:
                 bundle.main_pdf = pdf_idx
                 bundle.title = pdf_idx.title or paper_id

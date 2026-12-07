@@ -27,11 +27,15 @@ Heredados de la Capa 1 universal de **Nebula Origin Intelligence™**:
 
 1. **Sin cita literal verificada, no pasa el filtro (`CitationGuard`):**
    - Cada `Citation` (`paper_id`, `file`, `page`/`sheet`/`line`, `quote`) se valida de forma determinista contra el índice local en [`citation_guard.py`](../src/paper_auditor/verification/citation_guard.py).
+   - La frase citada debe aparecer **literal y en el mismo orden** en el archivo. Solo se toleran mayúsculas, espacios, ligaduras (`ﬁ`), comillas/guiones tipográficos, cortes de palabra con guion al final de línea y elipsis `...` entre fragmentos literales. Una cita con números cambiados o con texto inventado al final se elimina.
+   - En tablas, la frase se busca en encabezados, filas de muestra, resúmenes e IDs indexados. En código, el rango `line_start`–`line_end` debe existir completo.
    - Si el número de página está corrido, se reubica automáticamente a la página real verificada. Si el archivo o la frase no existen, la cita se elimina y se registra en `stripped_unverified_citations`.
    - Si una afirmación marcada como `Supported` o `Partially supported` queda sin citas verificadas, el sistema la degrada obligatoriamente a **`Cannot be assessed`**.
-2. **Aislamiento total de red y seguridad del Sandbox (`AST Safety Guard`):**
-   - Antes de ejecutar cualquier script (provisto o sintetizado), [`sandbox.py`](../src/paper_auditor/verification/sandbox.py) analiza su árbol sintáctico (`ast.parse`) y bloquea cualquier importación de red (`requests`, `urllib`, `socket`, `httpx`) u operación destructiva (`shutil.rmtree`, `os.remove`, `subprocess`).
-   - El script se ejecuta en un directorio temporal aislado con `timeout` estricto y copia de solo lectura de los datos del paper.
+2. **Aislamiento total de red y seguridad del Sandbox (2 capas):**
+   - **Capa 1 — filtro rápido (`ast.parse`):** antes de ejecutar cualquier script (provisto o sintetizado), [`sandbox.py`](../src/paper_auditor/verification/sandbox.py) rechaza importaciones de red/procesos (`requests`, `urllib`, `socket`, `subprocess`, `importlib`, `builtins`, `ctypes`) y llamadas como `eval`, `exec`, `__import__`, `os.system` u `os.exec*`.
+   - **Capa 2 — guardia en tiempo de ejecución (*audit hook* de Python, PEP 578):** aunque el código esté ofuscado (por ejemplo `getattr(os, "sys" + "tem")`), el intérprete bloquea en vivo cualquier conexión de red, la creación de procesos, la lectura de archivos fuera de la carpeta del paper (por ejemplo tu carpeta personal o `.env`) y cualquier escritura, borrado o movimiento fuera del sandbox.
+   - El script corre sobre una **copia temporal** de la carpeta del paper, con `timeout` estricto y **sin llaves API**: se eliminan del entorno todas las variables con `KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL` o `AUTH` (también para los scripts R).
+   - *Límite honesto:* la guardia vive dentro de Python. El código nativo (extensiones C o el motor R) no pasa por ella: R solo recibe el entorno limpio y el `timeout`. Para colecciones de terceros no confiables, corre el auditor dentro de un contenedor sin red (por ejemplo, el notebook de Kaggle con Internet desactivado).
 3. **Separación estricta de problemas vs. faltantes:**
    - El esquema Pydantic [`ReportingGaps`](../src/paper_auditor/schemas.py) obliga a separar `documented_problems` (errores verificados, erratas oficiales, discrepancias numéricas) de `missing_information` (código o datos crudos no provistos).
 4. **Cobertura 100% garantizada sin caídas:**

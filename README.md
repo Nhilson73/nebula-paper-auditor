@@ -147,6 +147,7 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 - **[Guía Rápida para Dummies (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)** — Empieza aquí si no eres programador.
 - **[Política de Recursos y Fórmula EVR](./RESOURCE_POLICY.md)** — Cómo maximizamos rigor con el menor costo posible.
 - **[Arquitectura Técnica](./docs/ARQUITECTURA.md)** — Diagrama completo, sandbox seguro e invariantes anti-alucinación.
+- **[Resultado de la Auditoría Adversarial (Devin)](./docs/AUDITORIA_DEVIN.md)** — Qué se corrigió, con qué prueba, y qué queda pendiente (coordinación Devin/Antigravity).
 - **[Notebook Reproducible en 1 Clic](./notebooks/run_paper_auditor.ipynb)** — Listo para ejecutar en Kaggle o Google Colab.
 
 ## Desarrollo y Pruebas Automáticas

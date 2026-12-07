@@ -23,6 +23,7 @@ from paper_auditor.schemas import Citation, EvidenceCheckItem, MainClaim, Recomm
 from paper_auditor.verification.citation_guard import verify_citation
 from paper_auditor.verification.cross_paper import detect_shared_data_studies
 from paper_auditor.verification.sandbox import (
+    build_deterministic_data_script,
     check_python_code_safety,
     run_deterministic_paper_checks,
     run_python_script_in_sandbox,
@@ -81,6 +82,7 @@ def test_ast_guard_allows_common_scientific_calls():
         ),
         ("print(open('/etc/passwd').read())", "read outside sandbox"),
         ("import pathlib\nprint(list(pathlib.Path.home().iterdir()))", "outside sandbox"),
+        ("import os\nprint(open(f'/proc/{os.getppid()}/environ').read())", "read outside sandbox"),
     ],
 )
 def test_runtime_guard_blocks_obfuscated_escapes(tmp_path: Path, code: str, marker: str):
@@ -98,6 +100,14 @@ def test_runtime_guard_blocks_writes_and_moves_outside_sandbox(tmp_path: Path):
     assert log.status == "failed" and not target.exists()
     log = _run(tmp_path, f"import shutil\nshutil.move({str(victim)!r}, 'stolen.txt')")
     assert log.status == "failed" and victim.read_text(encoding="utf-8") == "keep"
+    log = _run(
+        tmp_path,
+        f"import os\nfd = os.open({str(tmp_path)!r}, os.O_RDONLY)\n"
+        "os.close(os.open('PWNED.txt', os.O_WRONLY | os.O_CREAT, dir_fd=fd))",
+    )
+    assert log.status == "failed" and not target.exists()
+    log = _run(tmp_path, f"import os\nos.mkdir({str(tmp_path / 'PWNED_DIR')!r})")
+    assert log.status == "failed" and not (tmp_path / "PWNED_DIR").exists()
 
 
 def test_sandbox_still_runs_legitimate_pandas_and_scratch_writes(tmp_path: Path):
@@ -180,6 +190,8 @@ def test_citation_guard_keeps_real_quotes(cite_bundle, citation: Citation):
         _c(file="paper.pdf", page=1, location="p1",
            quote="controls had higher retinopathy incidence than patients with diabetes 41/120 34.2%"),
         _c(file="paper.pdf", page=2, location="p2", quote="AUC"),
+        _c(file="paper.pdf", page=2, location="p2", quote="Mortality was reduced by 1.2% in the treatment arm"),
+        _c(file="paper.pdf", page=2, location="p2", quote="(HR 0.88, 95% CI -0.79-0.98)"),
         _c(file="data/d.csv", location="row 3", quote="mean survival 18.4 months"),
         _c(file="data/run.py", line_start=2, line_end=999, location="L2-999"),
         _c(file="data/run.py", line_start=3, line_end=2, location="L3-2"),
@@ -229,6 +241,39 @@ def test_excel_with_title_rows_above_header_is_profiled_with_real_columns(tmp_pa
     assert prof.rows == 2
 
 
+def _excel_profile(tmp_path: Path, rows: list[list]):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    pd.DataFrame(rows).to_excel(folder / "table.xlsx", header=False, index=False)
+    bundle = load_collection(tmp_path / "col").papers[0]
+    assert not [w for w in bundle.parse_warnings if "table.xlsx" in w], bundle.parse_warnings
+    return bundle, bundle.tabular_profiles[0]
+
+
+def test_excel_numeric_year_headers_keep_first_data_row(tmp_path: Path):
+    _, prof = _excel_profile(tmp_path, [[2019, 2020], ["low", "high"], ["mid", "low"]])
+    assert prof.columns == ["2019", "2020"] and prof.rows == 2
+
+
+def test_excel_duplicate_headers_are_disambiguated(tmp_path: Path):
+    _, prof = _excel_profile(tmp_path, [["gene", "value", "value"], ["TP53", 1.5, 2.5], ["KRAS", 0.5, 3.5]])
+    assert prof.columns == ["gene", "value", "value.1"] and prof.rows == 2
+
+
+def test_reproduction_script_matches_ingested_excel_profile(tmp_path: Path):
+    bundle, prof = _excel_profile(
+        tmp_path, [["Supplementary Table 2", None, None], [None, None, None], ["id", "age", "outcome"],
+                   ["A1", 61, 1], ["A2", 70, None]],
+    )
+    log = run_python_script_in_sandbox(
+        paper_folder=bundle.folder, script_code=build_deterministic_data_script(bundle), script_name="repro.py"
+    )
+    assert log.status == "passed", log.stderr
+    sheet = next(iter(json.loads(log.stdout)["table.xlsx"].values()))
+    assert (sheet["rows"], sheet["cols"], sheet["missing_cells"]) == (prof.rows, len(prof.columns), prof.missing_cells)
+
+
 def test_supplied_notebook_is_executed_in_sandbox(tmp_path: Path):
     folder = tmp_path / "col" / "P1"
     folder.mkdir(parents=True)
@@ -255,6 +300,16 @@ def test_mixed_collection_with_folders_and_loose_pdfs_reviews_every_paper(tmp_pa
     _pdf(col / "01_Folder_Paper" / "paper.pdf", "Abstract\nA folder paper.")
     _pdf(col / "02_Loose_Paper.pdf", "Abstract\nA loose paper.")
     assert sorted(p.paper_id for p in load_collection(col).papers) == ["01_Folder_Paper", "02_Loose_Paper"]
+
+
+def test_loose_pdf_never_reuses_a_folder_paper_id(tmp_path: Path):
+    col = tmp_path / "col"
+    for name in ("study", "study_pdf"):
+        (col / name).mkdir(parents=True)
+        _pdf(col / name / "paper.pdf", f"Abstract\n{name}.")
+    _pdf(col / "study.pdf", "Abstract\nLoose.")
+    ids = [p.paper_id for p in load_collection(col).papers]
+    assert len(ids) == len(set(ids)) == 3
 
 
 def test_large_csv_truncation_is_reported(tmp_path: Path):

@@ -7,6 +7,8 @@ the real indexed files of the supplied collection before entering a ReviewDossie
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 import unicodedata
 
@@ -199,28 +201,30 @@ def _cell_text(value) -> str:
     return str(value)
 
 
-def _raw_table_text(bundle: PaperBundle, rel_path: str, sheet_name: str = "") -> str:
-    """Rows of a small CSV/TSV or Excel sheet (one per line), so rows beyond the indexed sample stay quotable."""
+def _raw_table_rows(bundle: PaperBundle, rel_path: str, sheet_name: str = "") -> list[str]:
+    """Rows of a small CSV/TSV or Excel sheet, so rows beyond the indexed sample stay quotable."""
     path = bundle.folder / rel_path
     ext = path.suffix.lower()
     if ext not in (".csv", ".tsv", ".xlsx", ".xls") or not path.is_file():
-        return ""
+        return []
     if path.stat().st_size > RAW_TABLE_MAX_BYTES:
-        return ""
+        return []
     if ext in (".csv", ".tsv"):
-        return path.read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
+        # csv.reader keeps quoted multi-line cells inside their row.
+        return [",".join(row) for row in csv.reader(io.StringIO(text), delimiter="\t" if ext == ".tsv" else ",")]
     try:
         raw = pd.read_excel(
             path, sheet_name=sheet_name, header=None, nrows=RAW_SHEET_MAX_ROWS + 1, engine="calamine",
             keep_default_na=False,
         )
     except Exception:  # noqa: BLE001
-        return ""
+        return []
     if len(raw) > RAW_SHEET_MAX_ROWS:
-        return ""
-    return "\n".join(
-        " ".join(_cell_text(v) for v in row if not pd.isna(v) and v != "") for row in raw.itertuples(index=False)
-    )
+        return []
+    return [
+        ",".join(_cell_text(v) for v in row if not pd.isna(v) and v != "") for row in raw.itertuples(index=False)
+    ]
 
 
 def _resolve_file_path(bundle: PaperBundle, cited_file: str) -> str | None:
@@ -338,7 +342,7 @@ def verify_citation(
                 citation.quote, _table_search_text([sheet_obj])
             ) and not any(
                 _quote_matches_text(citation.quote, row)
-                for row in _raw_table_text(target_bundle, resolved_file, sheet_obj.sheet_name).splitlines()
+                for row in _raw_table_rows(target_bundle, resolved_file, sheet_obj.sheet_name)
             ):
                 return None
             quote_ok = True

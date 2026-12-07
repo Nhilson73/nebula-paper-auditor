@@ -313,6 +313,25 @@ def test_small_excel_sheet_rows_beyond_sample_are_quotable(tmp_path: Path):
     assert not ok("0.59 S10 50") and not ok("S9 45 0.59 S10")
 
 
+def test_raw_table_rows_keep_multiline_cells(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    df = pd.DataFrame({"sample": [f"S{i}" for i in range(10)], "note": [f"batch {i}\nrepeat {i}" for i in range(10)]})
+    df.to_csv(folder / "t.csv", index=False)
+    df.to_excel(folder / "t.xlsx", sheet_name="T", index=False)
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(file: str, quote: str) -> bool:
+        cit = _c(file=file, sheet="T" if file.endswith("xlsx") else None, location="row", quote=quote)
+        return verify_citation(cit, bundle, collection=col) is not None
+
+    for file in ("t.csv", "t.xlsx"):
+        assert ok(file, "S8 batch 8 repeat 8")
+        assert not ok(file, "S8 batch 8 repeat 9") and not ok(file, "repeat 8 S9")
+
+
 def test_small_excel_sheet_keeps_text_cells_that_look_like_nulls(tmp_path: Path):
     folder = tmp_path / "col" / "P1"
     folder.mkdir(parents=True)

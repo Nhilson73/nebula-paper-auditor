@@ -204,6 +204,18 @@ def test_citation_guard_strips_fabricated_or_altered_quotes(cite_bundle, citatio
     assert verify_citation(citation, bundle, collection=col) is None
 
 
+@pytest.mark.parametrize("quote", ["S1 1", "S8,8", "S7,7", "S8, 8"])
+def test_csv_row_quotes_beyond_sample_are_verified(cite_bundle, quote: str):
+    col, bundle = cite_bundle
+    assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is not None
+
+
+@pytest.mark.parametrize("quote", ["S8,9", "S11,11", "S8,8.5"])
+def test_csv_row_quotes_with_wrong_values_are_stripped(cite_bundle, quote: str):
+    col, bundle = cite_bundle
+    assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is None
+
+
 def test_table_citation_without_quote_gets_deterministic_location(cite_bundle):
     col, bundle = cite_bundle
     out = verify_citation(_c(file="data/d.csv", location="rows 2-45, survival column"), bundle, collection=col)

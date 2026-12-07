@@ -117,10 +117,24 @@ def _table_search_text(sheets: list) -> str:
         parts.extend(str(c) for c in sh.columns)
         for row in sh.sample_rows:
             parts.append(" ".join(f"{k} {v}" for k, v in row.items()))
+            parts.append(" ".join(str(v) for v in row.values()))
         for col, stats in sh.numeric_summary.items():
             parts.append(f"{col} " + " ".join(f"{k} {v}" for k, v in stats.items()))
         parts.extend(sorted(sh.id_tokens))
     return "\n".join(parts)
+
+
+RAW_TABLE_MAX_BYTES = 256 * 1024
+
+
+def _raw_table_text(bundle: PaperBundle, rel_path: str) -> str:
+    """Full text of a small delimited file, so rows beyond the indexed sample stay quotable."""
+    path = bundle.folder / rel_path
+    if path.suffix.lower() not in (".csv", ".tsv") or not path.is_file():
+        return ""
+    if path.stat().st_size > RAW_TABLE_MAX_BYTES:
+        return ""
+    return path.read_text(encoding="utf-8", errors="replace")
 
 
 def _resolve_file_path(bundle: PaperBundle, cited_file: str) -> str | None:
@@ -233,8 +247,10 @@ def verify_citation(
             sheet_obj = matching_sheets[0]
         quote_ok = False
         if citation.quote:
-            # Only the indexed profile (headers, sample rows, summaries, IDs) is searchable offline.
-            if not _quote_matches_text(citation.quote, _table_search_text([sheet_obj])):
+            # Indexed profile first, then the raw text of small CSV/TSV files.
+            if not _quote_matches_text(
+                citation.quote, _table_search_text([sheet_obj])
+            ) and not _quote_matches_text(citation.quote, _raw_table_text(target_bundle, resolved_file)):
                 return None
             quote_ok = True
         descriptor = f"Sheet '{sheet_obj.sheet_name}' ({sheet_obj.rows} rows x {sheet_obj.cols} cols)"

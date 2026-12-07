@@ -236,6 +236,66 @@ def test_csv_row_quotes_reported_by_antigravity(tmp_path: Path):
     assert not ok("t3.csv", "E7,0.57,167,0.17,187,0.17,200") and not ok("t2.csv", "0.534, 0.58, 0.047, 0.01")
 
 
+@pytest.fixture()
+def hyphen_bundle(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(
+        folder / "paper.pdf",
+        "Results\nTarget genes were downregu-\nlated in tumours. We designed a 61-\namplicon panel and "
+        "genes were downregu-\nlated after therapy (Wilcoxon rank-\nsum test, n = 12-\n15 per arm).",
+    )
+    col = load_collection(tmp_path / "col")
+    return col, col.papers[0]
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Target genes were downregulated in tumours",
+        "We designed a 61-amplicon panel",
+        "downregulated after therapy (Wilcoxon rank-sum test",
+        "Wilcoxon rank-sum test, n = 12-15 per arm",
+    ],
+)
+def test_line_break_hyphens_match_split_and_compound_words(hyphen_bundle, quote: str):
+    col, bundle = hyphen_bundle
+    assert verify_citation(_c(file="paper.pdf", page=1, location="p1", quote=quote), bundle, collection=col)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "We designed a 62-amplicon panel",
+        "We designed a 6-amplicon panel",
+        "Wilcoxon rank-sum test, n = 1215 per arm",
+        "Wilcoxon rank-sum test, n = 12-16 per arm",
+        "Target genes were upregulated in tumours",
+    ],
+)
+def test_line_break_hyphens_do_not_relax_numbers_or_words(hyphen_bundle, quote: str):
+    col, bundle = hyphen_bundle
+    assert verify_citation(_c(file="paper.pdf", page=1, location="p1", quote=quote), bundle, collection=col) is None
+
+
+def test_small_excel_sheet_rows_beyond_sample_are_quotable(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    pd.DataFrame({"sample": [f"S{i}" for i in range(12)], "dose": [i * 5 for i in range(12)],
+                  "auc": [round(0.5 + i / 100, 2) for i in range(12)]}).to_excel(
+        folder / "t.xlsx", sheet_name="Table S2", index=False)
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        cit = _c(file="t.xlsx", sheet="Table S2", location="row", quote=quote)
+        return verify_citation(cit, bundle, collection=col) is not None
+
+    assert ok("S9 45 0.59") and ok("S11, 55, 0.61")
+    assert not ok("S9 45 0.6") and not ok("S9 4 0.59") and not ok("S12 60 0.62")
+
+
 def test_code_quotes_keep_operators(tmp_path: Path):
     folder = tmp_path / "col" / "P1"
     folder.mkdir(parents=True)

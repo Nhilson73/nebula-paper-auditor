@@ -98,6 +98,8 @@ class ReviewDossier(BaseModel):
     questions_for_authors: list[str] = Field(default_factory=list)
     recommendation: Recommendation
     stripped_unverified_citations: int = 0
+    citation_integrity_rate: float = 1.0
+    evidence_value_per_resource: float = 0.0
     runtime_seconds: float = 0.0
     tokens_used: int = 0
     estimated_cost_usd: float = 0.0
@@ -142,4 +144,7 @@ class RunTelemetry(BaseModel):
     estimated_cost_usd: float
     total_citations_verified: int
     total_citations_stripped: int
+    citation_integrity_rate: float = 1.0
+    avg_evidence_value_per_resource: float = 0.0
+    collection_evr: float = 0.0
     per_paper_metrics: list[dict[str, Any]] = Field(default_factory=list)

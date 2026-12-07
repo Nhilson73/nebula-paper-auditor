@@ -1,0 +1,48 @@
+# RESOURCE_POLICY.md — Política de Recursos y Eficiencia (`EVR`)
+
+> **Principio estratégico de Nebula:** *Gana quien produce mayor evidencia científica verificable y reproducible usando la menor cantidad de recursos, tiempo y dinero.*  
+> **Compromiso rural-urbano:** La tecnología científica debe poder correr desde `$0.00` en una laptop modesta hasta auditorías profundas de ~\$0.10 por artículo, sin barreras económicas artificiales.
+
+---
+
+## 1. Jerarquía Obligatoria de Recursos (5 Niveles — 100% Cumplimiento Regla 6b)
+
+Durante la evaluación y auditoría de colecciones, **la búsqueda web y la recuperación externa están permanentemente desactivadas (`allow_external_retrieval = False`)**. Toda operación sigue esta cascada estricta de menor a mayor costo:
+
+| Prioridad | Nivel de Recurso | Costo | Qué resuelve en Nebula Paper Auditor |
+|---:|---|---:|---|
+| **1** | **Ingesta local nativa en paralelo** | **$0.00** | Extracción PDF página/sección (`PyMuPDF`), lectura ultrarrápida de `.xlsx`/`.xls` con motor Rust (`python-calamine` + `xlrd`), lectura nativa de binarios R (`.rda`/`.RData`/`.rds` con `rdata`), indexado de código línea a línea (`file:line`) y huellas `SHA-256`. |
+| **2** | **Verificación determinista y Sandbox local** | **$0.00** | Escáner de discrepancias aritméticas (`conteo/N ≠ %`), cotas estadísticas imposibles (`p` fuera de `[0, 1]` respetando notación científica partida), detección automática de PDFs de correcciones/erratas, ejecución aislada de scripts provistos y detección cross-paper de datos compartidos (`SHA-256` + columnas/IDs + cohortes). |
+| **3** | **LLM económico y veloz (Fase 1)** | **~$0.01/paper** | `anthropic/claude-haiku-5-5` (`$0.10 / 1M` tokens de entrada, `reasoning_effort="low"`, streaming): extrae las afirmaciones principales con citas textuales y sintetiza un script Python reproducible (`_verify.py`) para ejecutar en el sandbox local. |
+| **4** | **LLM de razonamiento científico profundo (Fase 2 y Colección)** | **~$0.09/paper** | `anthropic/claude-sonnet-5` (`$2.00 / 1M` tokens de entrada, `reasoning_effort="low"`, streaming): contrasta texto + tablas + erratas + salida real del sandbox, asigna veredictos estrictos y sintetiza conflictos entre papers en `COLLECTION_SUMMARY.md`. |
+| **5** | **Guardia Determinista y Respaldo Cero-Caídas** | **$0.00** | `CitationGuard` verifica literalmente el 100% de las citas (0% citas inventadas). Si algún modelo falla o falta una API key, la cadena `claude-sonnet-4-6 → gemini-3.5-flash-lite → motor local $0.00` garantiza **100% de cobertura de dossiers sin caídas**. |
+
+---
+
+## 2. Fórmula Oficial `EVR` (*Evidence Value per Resource*)
+
+Heredada directamente del motor universal de **Nebula Origin Intelligence™** y adaptada para auditoría computacional de artículos científicos:
+
+```text
+CIR  =  Citas verificadas / max(1, Citas verificadas + Citas eliminadas)
+
+Calidad de evidencia  =  clamp[0, 1]( CIR × (0.7 + 0.3 × Tasa_Sandbox) − 0.25 × (1 − CIR) )
+
+                 Claims evaluados × Calidad de evidencia
+EVR  =  ─────────────────────────────────────────────────────────────────────
+         1  +  (Tokens / 1,000)  +  Llamadas LLM  +  (Costo USD × 100)
+```
+
+### Por qué esta fórmula premia la ingeniería honesta
+- **Premia la trazabilidad real (`CIR = 1.0`)**: cualquier cita inventada que `CitationGuard` tenga que eliminar penaliza dos veces (baja `CIR` y resta `-0.25 × (1 − CIR)`).
+- **Premia la reproducción en código (`Tasa_Sandbox`)**: ejecutar scripts verificados en el sandbox eleva la calidad de `0.70` hasta `1.00`.
+- **Castiga el desperdicio**: quemar 90,000 tokens en un bucle N+1 de 25 llamadas LLM desploma el `EVR`, mientras que nuestra arquitectura en 2 pasadas (`Haiku 5.5` + `Sonnet 5`) con streaming y contexto acotado mantiene el costo en **~\$0.10/paper**.
+
+---
+
+## 3. Modos de Ejecución y Presupuesto Medido
+
+| Modo (`--mode`) | Costo medido (5 papers / 45.32 MB) | Tiempo medido | Cuándo usarlo |
+|---|---:|---:|---|
+| **`deterministic`** | **$0.000 USD** | **27.03 s** | Entornos sin API keys, escuelas/centros rurales, pruebas continuas de CI o pre-auditoría instantánea. |
+| **`hybrid`** *(recomendado)* | **$0.516 USD** | **174.27 s** | Evaluación oficial, auditoría científica completa con scripts Python sintetizados y revisión profunda por paper. |

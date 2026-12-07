@@ -85,6 +85,33 @@ def enforce_word_limit(text: str, max_words: int = 150) -> tuple[str, int]:
     return trimmed, len(trimmed.split())
 
 
+def compute_evidence_value_per_resource(
+    *,
+    verified_claims: int,
+    verified_citations: int,
+    stripped_citations: int,
+    sandbox_passed: int,
+    sandbox_total: int,
+    total_tokens: int,
+    llm_calls: int,
+    estimated_cost_usd: float,
+) -> tuple[float, float]:
+    """Normalized Evidence Value per Resource (EVR) & Citation Integrity Rate (CIR).
+
+    Inherited from Nebula Origin Intelligence™ and adapted for computational paper auditing:
+      CIR = verified_citations / max(1, verified_citations + stripped_citations)
+      evidence_quality = max(0.0, min(1.0, CIR * (0.7 + 0.3 * sandbox_rate) - 0.25 * (1 - CIR)))
+      EVR = (verified_claims * evidence_quality) / (1 + tokens/1000 + llm_calls + cost_usd*100)
+    """
+    total_cites = verified_citations + stripped_citations
+    cir = round(verified_citations / total_cites, 4) if total_cites > 0 else 1.0
+    sandbox_rate = (sandbox_passed / sandbox_total) if sandbox_total > 0 else 0.5
+    quality = max(0.0, min(1.0, cir * (0.7 + 0.3 * sandbox_rate) - 0.25 * (1.0 - cir)))
+    denom = 1.0 + (total_tokens / 1000.0) + float(llm_calls) + (estimated_cost_usd * 100.0)
+    evr = round((verified_claims * quality) / denom, 4)
+    return evr, cir
+
+
 def _build_paper_context_digest(
     bundle: PaperBundle,
     det: DeterministicAuditFindings,
@@ -318,6 +345,19 @@ def _build_deterministic_dossier(
     for anom in det.anomalies[:3]:
         questions.append(f"Please clarify or correct the following detected issue: {anom}")
 
+    verified_cites_count = sum(len(ev.citations) for ev in evidence_checks)
+    sandbox_passed = sum(1 for lg in det.executed_logs if lg.status == "passed")
+    evr, cir = compute_evidence_value_per_resource(
+        verified_claims=len(evidence_checks),
+        verified_citations=verified_cites_count,
+        stripped_citations=0,
+        sandbox_passed=sandbox_passed,
+        sandbox_total=len(det.executed_logs),
+        total_tokens=0,
+        llm_calls=0,
+        estimated_cost_usd=0.0,
+    )
+
     return ReviewDossier(
         paper_id=bundle.paper_id,
         title=bundle.title,
@@ -341,6 +381,8 @@ def _build_deterministic_dossier(
             confidence=confidence,  # type: ignore[arg-type]
             rationale=rec_rationale,
         ),
+        citation_integrity_rate=cir,
+        evidence_value_per_resource=evr,
         runtime_seconds=round(elapsed_s, 3),
     )
 
@@ -506,6 +548,18 @@ async def audit_single_paper(
     data_verified = list(dict.fromkeys([*det.verified_facts, *draft.data_verified]))
     data_failed = list(dict.fromkeys([*det.anomalies, *draft.data_failed]))
 
+    sandbox_passed = sum(1 for lg in det.executed_logs if lg.status == "passed")
+    evr, cir = compute_evidence_value_per_resource(
+        verified_claims=len(verified_checks),
+        verified_citations=total_verified_cites,
+        stripped_citations=total_stripped,
+        sandbox_passed=sandbox_passed,
+        sandbox_total=len(det.executed_logs),
+        total_tokens=paper_tokens,
+        llm_calls=2,
+        estimated_cost_usd=paper_cost,
+    )
+
     dossier = ReviewDossier(
         paper_id=bundle.paper_id,
         title=bundle.title,
@@ -526,6 +580,8 @@ async def audit_single_paper(
         questions_for_authors=draft.questions_for_authors,
         recommendation=draft.recommendation,
         stripped_unverified_citations=total_stripped,
+        citation_integrity_rate=cir,
+        evidence_value_per_resource=evr,
         runtime_seconds=round(time.perf_counter() - t0, 3),
         tokens_used=paper_tokens,
         estimated_cost_usd=round(paper_cost, 6),
@@ -663,6 +719,8 @@ async def audit_collection(
             "verdicts": dict(Counter(e.verdict for e in d.evidence_check)),
             "recommendation": d.recommendation.decision,
             "confidence": d.recommendation.confidence,
+            "evr": d.evidence_value_per_resource,
+            "citation_integrity_rate": d.citation_integrity_rate,
             "runtime_s": d.runtime_seconds,
             "tokens": d.tokens_used,
             "cost_usd": d.estimated_cost_usd,
@@ -670,6 +728,27 @@ async def audit_collection(
         }
         for d in dossiers
     ]
+    total_claims = sum(len(d.evidence_check) for d in dossiers)
+    total_sb_pass = sum(
+        sum(1 for lg in d.data_and_code_check.executed_scripts if lg.status == "passed")
+        for d in dossiers
+    )
+    total_sb_all = sum(len(d.data_and_code_check.executed_scripts) for d in dossiers)
+    total_llm_calls = (2 * len(dossiers) + (1 if len(dossiers) >= 2 else 0)) if gateway.models_used else 0
+    collection_evr, collection_cir = compute_evidence_value_per_resource(
+        verified_claims=total_claims,
+        verified_citations=total_verified_cites,
+        stripped_citations=total_stripped_cites,
+        sandbox_passed=total_sb_pass,
+        sandbox_total=total_sb_all,
+        total_tokens=gateway.total_tokens,
+        llm_calls=total_llm_calls,
+        estimated_cost_usd=gateway.total_cost_usd,
+    )
+    avg_evr = round(
+        sum(d.evidence_value_per_resource for d in dossiers) / max(1, len(dossiers)), 4
+    )
+
     telemetry = RunTelemetry(
         collection_path=str(collection_dir),
         output_path=str(output_dir),
@@ -689,6 +768,9 @@ async def audit_collection(
         estimated_cost_usd=round(gateway.total_cost_usd, 6),
         total_citations_verified=total_verified_cites,
         total_citations_stripped=total_stripped_cites,
+        citation_integrity_rate=collection_cir,
+        avg_evidence_value_per_resource=avg_evr,
+        collection_evr=collection_evr,
         per_paper_metrics=per_paper_metrics,
     )
 

@@ -1,0 +1,69 @@
+# Arquitectura Técnica — Nebula Paper Auditor
+
+> Diseñada bajo los principios de **trazabilidad determinista**, **reproducción computacional real** y **eficiencia de recursos (`EVR`)** del ecosistema Nebula.
+
+---
+
+## 1. Flujo Completo de Auditoría (0% Búsqueda Web — Regla 6b)
+
+```mermaid
+flowchart TD
+    A["Colección Local (PDFs, Excel .xlsx/.xls, CSV, R .rda, Código .py/.R)"] --> B["Ingesta Paralela (ThreadPoolExecutor + PyMuPDF + Calamine Rust + rdata)"]
+    B --> C["Chequeos Deterministas ($0.00): Aritmética, Cotas p-value, Erratas, Sandbox de código provisto"]
+    C --> D["Fase 1 — Claude Haiku 5.5 ($0.10/1M): Extracción de Claims + Síntesis de Script Python (_verify.py)"]
+    D --> E["Sandbox Aislado AST-Guard: Ejecuta _verify.py sin red ni operaciones destructivas"]
+    E --> F["Fase 2 — Claude Sonnet 5 ($2.00/1M): Auditoría científica profunda (Texto + Tablas + Erratas + STDOUT Sandbox)"]
+    F --> G["Fase 3 — CitationGuard Determinista + Límite ≤150 palabras + Cálculo EVR/CIR"]
+    G --> H["Dossier por Paper (.md + .json) — Cobertura 100% Garantizada"]
+    H --> I["Análisis Cross-Paper: Datos compartidos (SHA-256/IDs/Cohortes) + Conflictos entre papers distintos"]
+    I --> J["COLLECTION_SUMMARY.md + RUN_TELEMETRY.json"]
+```
+
+---
+
+## 2. Los 5 Invariantes Anti-Alucinación (No Negociables)
+
+Heredados de la Capa 1 universal de **Nebula Origin Intelligence™**:
+
+1. **Sin cita literal verificada, no pasa el filtro (`CitationGuard`):**
+   - Cada `Citation` (`paper_id`, `file`, `page`/`sheet`/`line`, `quote`) se valida de forma determinista contra el índice local en [`citation_guard.py`](../src/paper_auditor/verification/citation_guard.py).
+   - Si el número de página está corrido, se reubica automáticamente a la página real verificada. Si el archivo o la frase no existen, la cita se elimina y se registra en `stripped_unverified_citations`.
+   - Si una afirmación marcada como `Supported` o `Partially supported` queda sin citas verificadas, el sistema la degrada obligatoriamente a **`Cannot be assessed`**.
+2. **Aislamiento total de red y seguridad del Sandbox (`AST Safety Guard`):**
+   - Antes de ejecutar cualquier script (provisto o sintetizado), [`sandbox.py`](../src/paper_auditor/verification/sandbox.py) analiza su árbol sintáctico (`ast.parse`) y bloquea cualquier importación de red (`requests`, `urllib`, `socket`, `httpx`) u operación destructiva (`shutil.rmtree`, `os.remove`, `subprocess`).
+   - El script se ejecuta en un directorio temporal aislado con `timeout` estricto y copia de solo lectura de los datos del paper.
+3. **Separación estricta de problemas vs. faltantes:**
+   - El esquema Pydantic [`ReportingGaps`](../src/paper_auditor/schemas.py) obliga a separar `documented_problems` (errores verificados, erratas oficiales, discrepancias numéricas) de `missing_information` (código o datos crudos no provistos).
+4. **Cobertura 100% garantizada sin caídas:**
+   - Ningún fallo de red, cuota o formato puede dejar un paper sin dossier: cada paper corre protegido por una cascada de fallback (`claude-sonnet-5 → claude-sonnet-4-6 → gemini-3.5-flash-lite → motor determinista local $0.00`).
+5. **Auditoría cuantitativa completa (`RUN_TELEMETRY.json`):**
+   - Cada ejecución registra modelos configurados vs. realmente usados, latencia, tokens, costo USD estimado, `CIR` (*Citation Integrity Rate*) y `EVR` (*Evidence Value per Resource*).
+
+---
+
+## 3. Mapa de Módulos del Código
+
+```text
+src/paper_auditor/
+├── cli.py                       # Comando único CLI: python -m paper_auditor
+├── config.py                    # Configuración Pydantic Settings (Regla 6b: allow_external_retrieval=False)
+├── schemas.py                   # Contratos Pydantic v2 exactos para la rúbrica de 7 secciones + EVR/CIR
+├── ingestion/
+│   └── collection_loader.py     # Carga paralela: PDF, Excel (calamine Rust), CSV/TSV, R (.rda), DOCX, código
+├── llm/
+│   └── gateway.py               # Gateway model-agnostic con LiteLLM, streaming, raw_decode y fallback cero-caídas
+├── verification/
+│   ├── sandbox.py               # Guardia AST, sandbox subprocess, escáner aritmético/p-values y detector de erratas
+│   ├── citation_guard.py        # Verificador determinista literal 0% alucinaciones
+│   └── cross_paper.py           # Detección de datos compartidos (SHA-256, columnas/IDs, cohortes) y conflictos
+└── pipeline/
+    ├── auditor.py               # Orquestador híbrido de 3 fases + cálculo oficial EVR/CIR
+    └── renderer.py              # Generador limpio de Markdown (Dossiers + Collection Summary)
+```
+
+---
+
+## 4. Relación con el Ecosistema Nebula
+
+- **`nebula-paper-auditor` (este repositorio):** Motor científico abierto y universal de verificación reproducible de artículos, datos y código (Capa 1), diseñado para democratizar el rigor científico y competir en el **AI Robotix Hackathon**.
+- **Verticales privadas de Nebula (Capa 2):** Las ontologías comerciales específicas de origen (café de especialidad, cacao fino de aroma, vino de origen y trazabilidad de finca) permanecen separadas y privadas, demostrando una arquitectura limpia y modular sin mezclar propiedad intelectual comercial con el motor científico universal.

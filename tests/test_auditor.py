@@ -206,3 +206,47 @@ async def test_scientific_notation_pvalue_correction_pdf_and_readme_title(tmp_pa
         for prob in d.reporting_gaps.documented_problems
     )
 
+
+def test_evr_rewards_verified_evidence_and_penalizes_waste_and_hallucinations():
+    from paper_auditor.pipeline.auditor import compute_evidence_value_per_resource
+
+    # Deterministic $0.00 run with 100% citation integrity and passing sandbox
+    evr_det, cir_det = compute_evidence_value_per_resource(
+        verified_claims=8,
+        verified_citations=16,
+        stripped_citations=0,
+        sandbox_passed=2,
+        sandbox_total=2,
+        total_tokens=0,
+        llm_calls=0,
+        estimated_cost_usd=0.0,
+    )
+    assert cir_det == 1.0
+    assert evr_det == 8.0
+
+    # Lean hybrid run ($0.08, 44k tokens, 0 hallucinations) beats bloated RAG ($0.45, 90k tokens, 4 hallucinations)
+    evr_hybrid, cir_hybrid = compute_evidence_value_per_resource(
+        verified_claims=8,
+        verified_citations=16,
+        stripped_citations=0,
+        sandbox_passed=2,
+        sandbox_total=2,
+        total_tokens=44_000,
+        llm_calls=2,
+        estimated_cost_usd=0.08,
+    )
+    evr_bloated, cir_bloated = compute_evidence_value_per_resource(
+        verified_claims=8,
+        verified_citations=12,
+        stripped_citations=4,
+        sandbox_passed=0,
+        sandbox_total=2,
+        total_tokens=90_000,
+        llm_calls=25,
+        estimated_cost_usd=0.45,
+    )
+    assert cir_hybrid == 1.0
+    assert cir_bloated == 0.75
+    assert evr_det > evr_hybrid > evr_bloated > 0.0
+
+

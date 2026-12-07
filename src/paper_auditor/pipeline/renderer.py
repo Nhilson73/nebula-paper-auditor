@@ -90,9 +90,13 @@ def render_dossier_markdown(dossier: ReviewDossier) -> str:
             f"- **Rationale:** {rec.rationale}",
             "",
             "---",
-            (f"*Audit metadata: runtime={dossier.runtime_seconds:.2f}s · tokens={dossier.tokens_used} · "
-            f"est_cost_usd=${dossier.estimated_cost_usd:.5f} · "
-            f"unverified_citations_stripped={dossier.stripped_unverified_citations}*"),
+            (
+                f"*Audit metadata: runtime={dossier.runtime_seconds:.2f}s · tokens={dossier.tokens_used} · "
+                f"est_cost_usd=${dossier.estimated_cost_usd:.5f} · "
+                f"citation_integrity={dossier.citation_integrity_rate * 100:.1f}% · "
+                f"EVR={dossier.evidence_value_per_resource:.4f} · "
+                f"unverified_citations_stripped={dossier.stripped_unverified_citations}*"
+            ),
             "",
         ]
     )
@@ -109,10 +113,19 @@ def render_collection_summary_markdown(
         "",
         f"- **Papers reviewed:** {summary.dossiers_completed} / {summary.total_papers}",
         "- **External web search / retrieval:** `DISABLED` (Rule 6b compliant)",
-        (f"- **Total runtime:** {telemetry.total_runtime_seconds:.2f}s | "
-        f"**Tokens:** {telemetry.total_tokens} | **Estimated cost:** ${telemetry.estimated_cost_usd:.5f}"),
-        (f"- **Verified citations:** {telemetry.total_citations_verified} | "
-        f"**Unverified citations stripped:** {telemetry.total_citations_stripped}"),
+        (
+            f"- **Total runtime:** {telemetry.total_runtime_seconds:.2f}s | "
+            f"**Tokens:** {telemetry.total_tokens} | **Estimated cost:** ${telemetry.estimated_cost_usd:.5f}"
+        ),
+        (
+            f"- **Verified citations:** {telemetry.total_citations_verified} | "
+            f"**Unverified citations stripped:** {telemetry.total_citations_stripped} | "
+            f"**Citation Integrity Rate (CIR):** {telemetry.citation_integrity_rate * 100:.1f}%"
+        ),
+        (
+            f"- **Evidence Value per Resource (EVR):** avg=`{telemetry.avg_evidence_value_per_resource:.4f}` | "
+            f"collection=`{telemetry.collection_evr:.4f}`"
+        ),
         "",
     ]
     if summary.overview_notes:
@@ -148,14 +161,15 @@ def render_collection_summary_markdown(
         [
             "",
             "## 4. Per-Paper Run Telemetry",
-            "| Paper ID | Claims | Verdict Breakdown | Recommendation | Runtime (s) | Cost (USD) |",
-            "|---|---:|---|---|---:|---:|",
+            "| Paper ID | Claims | Verdict Breakdown | Recommendation | EVR | Runtime (s) | Cost (USD) |",
+            "|---|---:|---|---|---:|---:|---:|",
         ]
     )
     for m in telemetry.per_paper_metrics:
         lines.append(
             f"| `{m['paper_id']}` | {m['claims']} | `{m['verdicts']}` | "
-            f"**{m['recommendation']}** ({m['confidence']}) | {m['runtime_s']:.2f} | ${m['cost_usd']:.5f} |"
+            f"**{m['recommendation']}** ({m['confidence']}) | {m.get('evr', 0.0):.4f} | "
+            f"{m['runtime_s']:.2f} | ${m['cost_usd']:.5f} |"
         )
     lines.append("")
     return "\n".join(lines)

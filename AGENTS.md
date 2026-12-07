@@ -19,7 +19,7 @@ Este archivo lo leen **todos los agentes** (Google Antigravity, Devin y cualquie
 
 ## 3. Credenciales y datos
 
-1. **La API de Kaggle (`~/.kaggle/kaggle.json`, `KAGGLE_KEY`) es exclusiva del entorno local de Antigravity.** Devin nunca configura esas credenciales ni llama a Kaggle.
+1. **La API de Kaggle (`~/.kaggle/kaggle.json`, `KAGGLE_KEY`, `KAGGLE_API_TOKEN`) es exclusiva del entorno local de Antigravity.** Devin nunca configura esas credenciales ni llama a Kaggle.
 2. **Cero datos de Kaggle en Git (Regla 4(c)).** Nunca se suben `competition_data/`, `AI_Robotix_Hackathon_Papers/`, `*.zip`, `outputs/` ni `.env`; tampoco muestras o recortes de esos archivos, ni dentro de `tests/`.
 3. **Las pruebas usan datos sintéticos.** Se crean dentro del test (carpeta temporal `tmp_path`) imitando la *forma* de los datos reales: columnas, tipos y rarezas como encabezados desplazados, PDFs sin texto o CSVs grandes. Antigravity describe esa forma en el issue o en el handoff, **sin copiar valores reales**.
 4. Ninguna llave API se escribe en archivos, logs ni comentarios de PR.
@@ -28,7 +28,7 @@ Este archivo lo leen **todos los agentes** (Google Antigravity, Devin y cualquie
 
 | Responsable | Archivos |
 |---|---|
-| **Antigravity** | `notebooks/run_paper_auditor.ipynb`, cifras reales de `README.md`, `RESOURCE_POLICY.md`, `pyproject.toml`, handoffs (`docs/HANDOFF_*.md`) y el Kaggle Writeup. |
+| **Antigravity** | `notebooks/run_paper_auditor.ipynb`, cifras reales de `README.md`, `RESOURCE_POLICY.md`, `pyproject.toml`, handoffs (`docs/HANDOFF_*.md`) y el Kaggle Writeup. También puede abrir PRs en `antigravity/*` sobre `src/paper_auditor/` (prompts, routing LLM o telemetría tras corridas reales), revisando antes que no choque con un PR abierto de Devin. |
 | **Devin** | Los módulos de `src/paper_auditor/` y `tests/` que indique cada issue o handoff, y su nota de entrega (`docs/AUDITORIA_DEVIN.md` u otra similar). |
 | **Compartido (avisar en el PR)** | `docs/ARQUITECTURA.md`, `docs/GUIA_RAPIDA_NO_CODE.md`, este `AGENTS.md`. |
 

@@ -152,7 +152,7 @@ def cite_bundle(tmp_path: Path):
         "Abstract\nWe found that patients with type 2 dia-\nbetes had a significantly higher incidence of "
         "retinopathy (41/120, 34.2%) compared with controls.\nThe classi\ufb01cation model achieved an AUC of 0.81.",
         "Results\nMortality was reduced by 12% in the treatment arm (HR 0.88, 95% CI 0.79-0.98).",
-        "Discussion\nIn the registry, the response rate was 1. 25% overall. Daily counts were 1, 25 and 30.",
+        "Discussion\nIn the registry, the response rate was 1. 25% overall. Daily counts were 1, 25 and 30.\n2 Methods",
     )
     pd.DataFrame({"id": [f"S{i}" for i in range(10)], "x": range(10)}).to_csv(p / "data" / "d.csv", index=False)
     (p / "data" / "run.py").write_text("import pandas as pd\ndf = pd.read_csv('data/d.csv')\nprint(df['x'].mean())\n")
@@ -217,6 +217,22 @@ def test_csv_row_quotes_beyond_sample_are_verified(cite_bundle, quote: str):
 def test_csv_row_quotes_with_wrong_values_are_stripped(cite_bundle, quote: str):
     col, bundle = cite_bundle
     assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is None
+
+
+def test_code_quotes_keep_operators(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    (folder / "calc.py").write_text("a = 1\nz = x - y\nw = x  *  2\n", encoding="utf-8")
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        cite = _c(file="calc.py", line_start=2, line_end=3, location="L2-3", quote=quote)
+        return verify_citation(cite, bundle, collection=col) is not None
+
+    assert ok("z = x - y") and ok("w = x * 2") and ok("x - y ... x * 2")
+    assert not ok("z = x + y") and not ok("w = x / 2")
 
 
 def test_csv_quotes_must_match_whole_cells(tmp_path: Path):

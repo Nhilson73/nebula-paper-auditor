@@ -106,7 +106,6 @@ _READ_ROOTS = tuple(
             "/usr",
             "/lib",
             "/lib64",
-            "/proc",
             "/sys",
             "/dev",
             "/etc",
@@ -128,6 +127,8 @@ _PROC_PREFIXES = ("subprocess.", "os.exec", "os.spawn", "os.posix_spawn", "os.fo
 _PROC_EVENTS = {"os.system", "os.kill", "os.killpg", "os.startfile"}
 _FS_MUTATIONS = {
     "os.remove": 1,
+    "os.mkdir": 1,
+    "os.utime": 1,
     "os.rmdir": 1,
     "os.rename": 2,
     "os.replace": 2,
@@ -143,15 +144,30 @@ _FS_MUTATIONS = {
 _busy = False
 
 
+_OWN_PROC = (os.path.realpath("/proc/self"), os.path.realpath("/proc/thread-self"))
+
+
+def _resolve(path):
+    if isinstance(path, bytes):
+        path = os.fsdecode(path)
+    return os.path.normcase(os.path.realpath(os.path.join(os.getcwd(), os.fspath(path))))
+
+
+def _under(full, root):
+    return full == root or full.startswith(root.rstrip(os.sep) + os.sep)
+
+
 def _within(path, roots):
     if isinstance(path, int):
         return True
-    if isinstance(path, bytes):
-        path = os.fsdecode(path)
-    full = os.path.normcase(os.path.realpath(os.path.join(os.getcwd(), os.fspath(path))))
+    full = _resolve(path)
     if os.path.basename(full) in _DENY_NAMES or os.sep + "ssh" in full:
         return False
-    return any(full == r or full.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
+    if _under(full, "/proc"):
+        # Only this interpreter's own /proc entries (never the parent auditor's environ/memory).
+        rest = full[len("/proc") :].strip(os.sep).split(os.sep)[0]
+        return not rest.isdigit() or any(_under(full, own) for own in _OWN_PROC)
+    return any(_under(full, r) for r in roots)
 
 
 def _guard(event, args):
@@ -168,6 +184,14 @@ def _guard(event, args):
             mode = args[1] if len(args) > 1 and isinstance(args[1], str) else ""
             flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
             writing = any(ch in mode for ch in "wax+") or bool(flags & _WRITE_FLAGS)
+            if (
+                not writing
+                and not isinstance(args[0], int)
+                and os.path.isdir(_resolve(args[0]))
+                and not _within(args[0], _WRITE_ROOTS)
+            ):
+                # A directory fd outside the sandbox would let dir_fd= calls escape the path checks.
+                raise PermissionError(f"sandbox: directory handle outside sandbox blocked ({args[0]!r})")
             if writing and not _within(args[0], _WRITE_ROOTS):
                 raise PermissionError(f"sandbox: write outside sandbox blocked ({args[0]!r})")
             if not writing and not _within(args[0], _READ_ROOTS):
@@ -390,7 +414,11 @@ def build_deterministic_data_script(bundle: PaperBundle) -> str:
             lines.append("    try:\n        xl = pd.ExcelFile(p, engine='calamine')\n    except Exception:\n        xl = pd.ExcelFile(p)")
             lines.append("    sheets_info = {}")
             lines.append("    for sh in xl.sheet_names[:15]:")
-            lines.append("        df = pd.read_excel(xl, sheet_name=sh, nrows=50000)")
+            lines.append("        from paper_auditor.ingestion.tables import promote_header_row")
+            lines.append(
+                "        raw = pd.read_excel(xl, sheet_name=sh, header=None, nrows=50016)\n"
+                "        df = promote_header_row(raw).head(50000)"
+            )
             lines.append(
                 "        sheets_info[sh] = {'rows': int(len(df)), 'cols': int(len(df.columns)), "
                 "'missing_cells': int(df.isna().sum().sum())}"

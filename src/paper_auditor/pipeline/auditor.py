@@ -17,6 +17,7 @@ from paper_auditor.ingestion.collection_loader import (
     CollectionBundle,
     PaperBundle,
     load_collection,
+    normalize_text,
 )
 from paper_auditor.llm.gateway import HybridLLMGateway
 from paper_auditor.pipeline.renderer import (
@@ -229,6 +230,46 @@ def _extract_deterministic_claims(bundle: PaperBundle, max_claims: int = 8) -> l
     return claims
 
 
+def _script_outcomes(det: DeterministicAuditFindings) -> tuple[list[str], list[str]]:
+    """Split sandbox logs into 'failed' (incl. anomalies) and 'could not be run' bullet items."""
+    failed = list(det.anomalies)
+    could_not_run: list[str] = []
+    for log in det.executed_logs:
+        if log.status in ("failed", "timeout", "blocked_unsafe"):
+            failed.append(f"Script `{log.script_name}` ({log.origin}) -> {log.status}: {log.stderr[:220]}")
+        elif log.status == "skipped":
+            could_not_run.append(f"Script `{log.script_name}` skipped: {log.stderr}")
+    return failed, could_not_run
+
+
+def _no_claims_evidence_item(bundle: PaperBundle) -> EvidenceCheckItem:
+    """Explicit rubric verdict when no main claim could be read from the supplied files."""
+    if not bundle.main_pdf:
+        reason = "no main paper PDF was found in the folder"
+    elif not any(pg.text.strip() for pg in bundle.main_pdf.pages):
+        reason = "the main PDF has no extractable text layer (scanned image or unreadable file)"
+    else:
+        reason = "no quantitative main claim could be located verbatim in the extracted text"
+    detail = f" Parse warnings: {'; '.join(bundle.parse_warnings[:3])}" if bundle.parse_warnings else ""
+    return EvidenceCheckItem(
+        claim_number=1,
+        claim="Main claims of the paper (not extractable from the supplied files).",
+        verdict="Cannot be assessed",
+        rationale=f"No claim can be checked because {reason}.{detail}",
+        citations=[],
+    )
+
+
+def _unverified_source(bundle: PaperBundle) -> Citation:
+    """Placeholder that is explicitly NOT a citation: the LLM's source failed verbatim checks."""
+    return Citation(
+        paper_id=bundle.paper_id,
+        file="",
+        location="Source not located verbatim in the supplied files (citation removed by CitationGuard)",
+        verified=False,
+    )
+
+
 def _build_deterministic_dossier(
     bundle: PaperBundle,
     det: DeterministicAuditFindings,
@@ -251,17 +292,24 @@ def _build_deterministic_dossier(
 
     evidence_checks: list[EvidenceCheckItem] = []
     for mc in claims:
-        # Check if any deterministic anomaly directly hits a number in this claim
-        matching_anomalies = [
-            a for a in det.anomalies if any(q in a for q in mc.quantitative_values if len(q) >= 2)
+        # An anomaly hits this claim only if its flagged span sits inside this exact sentence.
+        claim_norm = normalize_text(mc.claim)
+        hit_cites = [
+            c
+            for c in det.anomaly_citations
+            if c.quote
+            and c.file == mc.source_citation.file
+            and c.page == mc.source_citation.page
+            and normalize_text(c.quote) in claim_norm
         ]
-        if matching_anomalies:
+        matching_anomalies = [a for a in det.anomalies if any(c.quote in a for c in hit_cites)]
+        if hit_cites:
             verdict = "Not supported"
             rationale = (
                 "Deterministic arithmetic/statistical verification detected a discrepancy: "
-                + "; ".join(matching_anomalies[:2])
+                + "; ".join((matching_anomalies or [c.quote for c in hit_cites])[:2])
             )
-            cites = [mc.source_citation, *det.anomaly_citations[:2]]
+            cites = [mc.source_citation, *hit_cites[:2]]
         elif has_data and any(
             q in json.dumps([p.numeric_summary for p in bundle.tabular_profiles[:6]])
             for q in mc.quantitative_values
@@ -297,18 +345,11 @@ def _build_deterministic_dossier(
             )
         )
 
-    failed_items = list(det.anomalies)
-    for log in det.executed_logs:
-        if log.status in ("failed", "timeout", "blocked_unsafe"):
-            failed_items.append(
-                f"Script `{log.script_name}` ({log.origin}) -> {log.status}: {log.stderr[:220]}"
-            )
+    if not evidence_checks:
+        evidence_checks.append(_no_claims_evidence_item(bundle))
 
-    could_not_run = [
-        f"Script `{log.script_name}` skipped: {log.stderr}"
-        for log in det.executed_logs
-        if log.status == "skipped"
-    ]
+    failed_items, could_not_run = _script_outcomes(det)
+    could_not_run.extend(bundle.parse_warnings)
     if not has_code:
         could_not_run.append("No analysis scripts (.py, .R, .ipynb) were provided to re-execute.")
     if bundle.other_files:
@@ -316,13 +357,25 @@ def _build_deterministic_dossier(
             f"Non-tabular/binary files not executed directly: {', '.join(bundle.other_files[:6])}"
         )
 
-    doc_problems = list(det.anomalies) + list(bundle.parse_warnings)
+    doc_problems = list(det.anomalies)
+    supplied_failed = [
+        lg for lg in det.executed_logs
+        if lg.origin == "supplied_code" and lg.status in ("failed", "timeout", "blocked_unsafe")
+    ]
     if "discrepancy" in anomaly_text_blob or "invalid" in anomaly_text_blob:
         decision = "Major revision"
         confidence = "Medium"
         rec_rationale = (
             "Deterministic checks flagged concrete numerical or statistical discrepancies in the "
             "reported manuscript/data that require author clarification and correction."
+        )
+    elif supplied_failed:
+        decision = "Major revision"
+        confidence = "Medium"
+        rec_rationale = (
+            "The authors' own analysis code did not run to completion in the offline sandbox "
+            f"({', '.join(lg.script_name for lg in supplied_failed[:3])}), so reported results "
+            "cannot be reproduced from the supplied materials."
         )
     elif not has_data and not has_code:
         decision = "Major revision"
@@ -346,9 +399,10 @@ def _build_deterministic_dossier(
         questions.append(f"Please clarify or correct the following detected issue: {anom}")
 
     verified_cites_count = sum(len(ev.citations) for ev in evidence_checks)
+    assessed_claims = sum(1 for ev in evidence_checks if ev.citations)
     sandbox_passed = sum(1 for lg in det.executed_logs if lg.status == "passed")
     evr, cir = compute_evidence_value_per_resource(
-        verified_claims=len(evidence_checks),
+        verified_claims=assessed_claims,
         verified_citations=verified_cites_count,
         stripped_citations=0,
         sandbox_passed=sandbox_passed,
@@ -413,7 +467,7 @@ async def audit_single_paper(
     paper_tokens = 0
     paper_cost = 0.0
 
-    # PASS 1 (Gemini 2.5 Flash): Extract main claims + synthesize targeted Python reproduction script
+    # PASS 1 (extraction role, Claude Haiku by default): Extract main claims + synthesize targeted Python reproduction script
     plan_system = (
         "You are a rigorous scientific reproduction engineer. "
         "Using ONLY the supplied paper and local files (NEVER external knowledge), do two things:\n"
@@ -512,16 +566,10 @@ async def audit_single_paper(
         if v_cites:
             verified_claims.append(mc.model_copy(update={"number": idx, "source_citation": v_cites[0]}))
             total_verified_cites += 1
-        elif bundle.main_pdf:
-            fallback_cite = Citation(
-                paper_id=bundle.paper_id,
-                file=bundle.main_pdf.rel_path,
-                page=1,
-                location="Page 1, Abstract",
-                verified=True,
+        else:
+            verified_claims.append(
+                mc.model_copy(update={"number": idx, "source_citation": _unverified_source(bundle)})
             )
-            verified_claims.append(mc.model_copy(update={"number": idx, "source_citation": fallback_cite}))
-            total_verified_cites += 1
 
     verified_checks: list[EvidenceCheckItem] = []
     for ev in draft.evidence_check:
@@ -540,17 +588,24 @@ async def audit_single_paper(
             ev.model_copy(update={"verdict": verdict, "rationale": rationale, "citations": v_cites})
         )
 
+    if not verified_checks:
+        verified_checks.append(_no_claims_evidence_item(bundle))
+
     summary, word_count = enforce_word_limit(draft.summary, max_words=150)
 
     # Merge deterministic anomalies so no caught planted error is ever lost
     documented_problems = list(dict.fromkeys([*det.anomalies, *draft.documented_problems]))
     missing_info = list(dict.fromkeys([*det.missing_items, *draft.missing_information]))
     data_verified = list(dict.fromkeys([*det.verified_facts, *draft.data_verified]))
-    data_failed = list(dict.fromkeys([*det.anomalies, *draft.data_failed]))
+    det_failed, det_could_not_run = _script_outcomes(det)
+    data_failed = list(dict.fromkeys([*det_failed, *draft.data_failed]))
+    data_could_not_run = list(
+        dict.fromkeys([*det_could_not_run, *bundle.parse_warnings, *draft.data_could_not_run])
+    )
 
     sandbox_passed = sum(1 for lg in det.executed_logs if lg.status == "passed")
     evr, cir = compute_evidence_value_per_resource(
-        verified_claims=len(verified_checks),
+        verified_claims=sum(1 for ev in verified_checks if ev.citations),
         verified_citations=total_verified_cites,
         stripped_citations=total_stripped,
         sandbox_passed=sandbox_passed,
@@ -570,7 +625,7 @@ async def audit_single_paper(
         data_and_code_check=DataCodeCheckResult(
             verified=data_verified,
             failed=data_failed,
-            could_not_run=draft.data_could_not_run,
+            could_not_run=data_could_not_run,
             executed_scripts=det.executed_logs,
         ),
         reporting_gaps=ReportingGaps(

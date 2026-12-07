@@ -30,13 +30,168 @@ _BLOCKED_IMPORTS = {
     "multiprocessing",
     "webbrowser",
     "ctypes",
+    "importlib",
+    "builtins",
+    "pty",
 }
 
-_BLOCKED_CALLS = {"system", "popen", "rmtree", "unlink", "remove", "eval", "exec"}
+# Bare-name calls (e.g. `eval(...)`); attribute calls such as `re.compile` stay allowed.
+_BLOCKED_NAME_CALLS = {"eval", "exec", "compile", "__import__", "breakpoint"}
+
+# Attribute calls (e.g. `os.system(...)`); in-sandbox file cleanup is policed at runtime instead.
+_BLOCKED_ATTR_CALLS = {
+    "system",
+    "popen",
+    "startfile",
+    "execl",
+    "execle",
+    "execlp",
+    "execlpe",
+    "execv",
+    "execve",
+    "execvp",
+    "execvpe",
+    "spawnl",
+    "spawnle",
+    "spawnlp",
+    "spawnlpe",
+    "spawnv",
+    "spawnve",
+    "spawnvp",
+    "spawnvpe",
+    "posix_spawn",
+    "posix_spawnp",
+    "fork",
+    "forkpty",
+    "kill",
+    "killpg",
+}
+
+_SECRET_ENV_MARKERS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH")
+
+
+def _scrubbed_env() -> dict[str, str]:
+    """Copy of os.environ without proxies, API keys, tokens, or other credentials."""
+    env: dict[str, str] = {}
+    for k, v in os.environ.items():
+        up = k.upper()
+        if up.endswith("_PROXY") or any(marker in up for marker in _SECRET_ENV_MARKERS):
+            continue
+        env[k] = v
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+# Runtime guard (PEP 578 audit hook) installed before the audited script runs. It is the real
+# enforcement layer: the AST check above is only a fast first filter that obfuscation can evade.
+_RUNTIME_GUARD = r'''
+import os
+import runpy
+import sys
+
+_WORK = os.path.normcase(os.path.realpath(sys.argv[1]))
+_SCRATCH = os.path.normcase(os.path.realpath(sys.argv[2]))
+_SCRIPT = sys.argv[3]
+_WRITE_ROOTS = (_WORK, _SCRATCH)
+_READ_ROOTS = tuple(
+    {
+        os.path.normcase(os.path.realpath(p))
+        for p in (
+            _WORK,
+            _SCRATCH,
+            sys.prefix,
+            sys.base_prefix,
+            sys.exec_prefix,
+            *[q for q in sys.path if q],
+            "/usr",
+            "/lib",
+            "/lib64",
+            "/proc",
+            "/sys",
+            "/dev",
+            "/etc",
+        )
+    }
+)
+_DENY_NAMES = {"passwd", "shadow", "gshadow", "group", "sudoers", "master.passwd", ".env", ".netrc"}
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+_NET_EVENTS = {
+    "socket.connect",
+    "socket.bind",
+    "socket.sendto",
+    "socket.sendmsg",
+    "socket.getaddrinfo",
+    "socket.gethostbyname",
+    "socket.gethostbyaddr",
+}
+_PROC_PREFIXES = ("subprocess.", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "pty.")
+_PROC_EVENTS = {"os.system", "os.kill", "os.killpg", "os.startfile"}
+_FS_MUTATIONS = {
+    "os.remove": 1,
+    "os.rmdir": 1,
+    "os.rename": 2,
+    "os.replace": 2,
+    "os.link": 2,
+    "os.symlink": 2,
+    "os.truncate": 1,
+    "os.chmod": 1,
+    "os.chown": 1,
+    "shutil.rmtree": 1,
+    "shutil.move": 2,
+    "shutil.copyfile": 2,
+}
+_busy = False
+
+
+def _within(path, roots):
+    if isinstance(path, int):
+        return True
+    if isinstance(path, bytes):
+        path = os.fsdecode(path)
+    full = os.path.normcase(os.path.realpath(os.path.join(os.getcwd(), os.fspath(path))))
+    if os.path.basename(full) in _DENY_NAMES or os.sep + "ssh" in full:
+        return False
+    return any(full == r or full.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
+
+
+def _guard(event, args):
+    global _busy
+    if _busy:
+        return
+    _busy = True
+    try:
+        if event in _NET_EVENTS:
+            raise PermissionError(f"sandbox: network access blocked ({event})")
+        if event in _PROC_EVENTS or event.startswith(_PROC_PREFIXES):
+            raise PermissionError(f"sandbox: process/native execution blocked ({event})")
+        if event == "open" and args and args[0] is not None:
+            mode = args[1] if len(args) > 1 and isinstance(args[1], str) else ""
+            flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
+            writing = any(ch in mode for ch in "wax+") or bool(flags & _WRITE_FLAGS)
+            if writing and not _within(args[0], _WRITE_ROOTS):
+                raise PermissionError(f"sandbox: write outside sandbox blocked ({args[0]!r})")
+            if not writing and not _within(args[0], _READ_ROOTS):
+                raise PermissionError(f"sandbox: read outside sandbox blocked ({args[0]!r})")
+        elif event in ("os.listdir", "os.scandir") and args and args[0] is not None:
+            if not _within(args[0], _READ_ROOTS):
+                raise PermissionError(f"sandbox: listing outside sandbox blocked ({args[0]!r})")
+        elif event in _FS_MUTATIONS:
+            for target in args[: _FS_MUTATIONS[event]]:
+                if target is not None and not _within(target, _WRITE_ROOTS):
+                    raise PermissionError(f"sandbox: {event} outside sandbox blocked ({target!r})")
+    finally:
+        _busy = False
+
+
+sys.addaudithook(_guard)
+sys.argv = [_SCRIPT]
+sys.path.insert(0, os.path.dirname(os.path.abspath(_SCRIPT)))
+runpy.run_path(_SCRIPT, run_name="__main__")
+'''
 
 
 def check_python_code_safety(code: str) -> tuple[bool, str]:
-    """Static AST check blocking network access and destructive OS calls before sandbox execution."""
+    """Static AST pre-filter blocking network, process, and dynamic-import code before execution."""
     try:
         tree = ast.parse(code)
     except SyntaxError as exc:
@@ -54,9 +209,9 @@ def check_python_code_safety(code: str) -> tuple[bool, str]:
                 if root_pkg in _BLOCKED_IMPORTS:
                     return False, f"Blocked import '{root_pkg}' (no network/subprocess in sandbox)."
         elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id in _BLOCKED_CALLS:
+            if isinstance(node.func, ast.Name) and node.func.id in _BLOCKED_NAME_CALLS:
                 return False, f"Blocked call '{node.func.id}'."
-            if isinstance(node.func, ast.Attribute) and node.func.attr in _BLOCKED_CALLS:
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _BLOCKED_ATTR_CALLS:
                 return False, f"Blocked attribute call '{node.func.attr}'."
     return True, "ok"
 
@@ -91,18 +246,20 @@ def run_python_script_in_sandbox(
 
         script_path = work_dir / "_audit_verify.py"
         script_path.write_text(script_code, encoding="utf-8")
+        scratch_dir = tmp_path / "scratch"
+        scratch_dir.mkdir()
+        guard_path = tmp_path / "_sandbox_guard.py"
+        guard_path.write_text(_RUNTIME_GUARD, encoding="utf-8")
 
-        # Strip proxy/network env vars to enforce offline judging safety
-        safe_env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.lower().endswith(("_proxy", "_key", "_token", "_secret"))
-        }
-        safe_env["PYTHONIOENCODING"] = "utf-8"
+        safe_env = _scrubbed_env()
+        safe_env["PYTHONDONTWRITEBYTECODE"] = "1"
+        safe_env["MPLCONFIGDIR"] = str(scratch_dir)
+        for tmp_var in ("TMPDIR", "TEMP", "TMP"):
+            safe_env[tmp_var] = str(scratch_dir)
 
         try:
             proc = subprocess.run(
-                [sys.executable, str(script_path)],
+                [sys.executable, str(guard_path), str(work_dir), str(scratch_dir), str(script_path)],
                 cwd=str(work_dir),
                 env=safe_env,
                 capture_output=True,
@@ -156,6 +313,7 @@ def run_supplied_r_script(
             proc = subprocess.run(
                 [rscript_bin, str(target)],
                 cwd=str(target.parent),
+                env=_scrubbed_env(),
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
@@ -259,6 +417,15 @@ def _is_scientific_notation_pvalue(full_text: str, match: re.Match[str]) -> bool
     if val_str == "10" and re.match(r"^\s*[\^−–-]?\s*\d+", tail):
         return True
     return bool(re.match(r"^\s*(?:[eE][+-]?\d+|[×xX*]\s*10)", tail))
+
+
+def _notebook_to_script(lines: list[str]) -> str:
+    """Notebook cells as one script; IPython magics/shell escapes are commented out (not executed)."""
+    out = []
+    for ln in lines:
+        stripped = ln.lstrip()
+        out.append(f"# [notebook magic skipped] {ln}" if stripped.startswith(("%", "!")) else ln)
+    return "\n".join(out)
 
 
 def run_deterministic_paper_checks(
@@ -413,10 +580,10 @@ def run_deterministic_paper_checks(
     # 3. Execute any supplied analysis scripts in sandbox
     if bundle.code_files:
         for cf in bundle.code_files[:6]:
-            if cf.language == "python":
+            if cf.language in ("python", "notebook_python"):
                 log = run_python_script_in_sandbox(
                     paper_folder=bundle.folder,
-                    script_code="\n".join(cf.lines),
+                    script_code=_notebook_to_script(cf.lines) if cf.language == "notebook_python" else "\n".join(cf.lines),
                     script_name=cf.rel_path,
                     origin="supplied_code",
                     timeout_seconds=timeout_seconds,

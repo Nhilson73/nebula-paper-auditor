@@ -45,4 +45,4 @@ EVR  =  ────────────────────────
 | Modo (`--mode`) | Costo medido (5 papers / 45.32 MB) | Tiempo medido | Cuándo usarlo |
 |---|---:|---:|---|
 | **`deterministic`** | **$0.000 USD** | **33.65 s** | Entornos sin API keys, escuelas/centros rurales, pruebas continuas de CI o pre-auditoría instantánea. |
-| **`hybrid`** *(recomendado)* | **$0.504 USD** | **169.37 s** | Evaluación oficial, auditoría científica completa con scripts Python sintetizados y revisión profunda por paper. |
+| **`hybrid`** *(recomendado)* | **$0.534 USD** | **177.46 s** | Evaluación oficial, auditoría científica completa con scripts Python sintetizados y revisión profunda por paper. |

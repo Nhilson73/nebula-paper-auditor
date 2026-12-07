@@ -296,6 +296,22 @@ def test_small_excel_sheet_rows_beyond_sample_are_quotable(tmp_path: Path):
     assert not ok("S9 45 0.6") and not ok("S9 4 0.59") and not ok("S12 60 0.62")
 
 
+def test_small_excel_sheet_keeps_text_cells_that_look_like_nulls(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    pd.DataFrame({"sample": [f"S{i}" for i in range(10)], "grade": ["NA"] * 10,
+                  "dose": [i * 5 for i in range(10)]}).to_excel(folder / "t.xlsx", sheet_name="T", index=False)
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        return verify_citation(_c(file="t.xlsx", sheet="T", location="row", quote=quote), bundle, collection=col) is not None
+
+    assert ok("S8 NA 40")
+    assert not ok("S8 40")
+
+
 def test_code_quotes_keep_operators(tmp_path: Path):
     folder = tmp_path / "col" / "P1"
     folder.mkdir(parents=True)

@@ -192,14 +192,15 @@ def _raw_table_text(bundle: PaperBundle, rel_path: str, sheet_name: str = "") ->
         return path.read_text(encoding="utf-8", errors="replace")
     try:
         raw = pd.read_excel(
-            path, sheet_name=sheet_name, header=None, nrows=RAW_SHEET_MAX_ROWS + 1, engine="calamine"
+            path, sheet_name=sheet_name, header=None, nrows=RAW_SHEET_MAX_ROWS + 1, engine="calamine",
+            keep_default_na=False,
         )
     except Exception:  # noqa: BLE001
         return ""
     if len(raw) > RAW_SHEET_MAX_ROWS:
         return ""
     return "\n".join(
-        " ".join(_cell_text(v) for v in row if not pd.isna(v)) for row in raw.itertuples(index=False)
+        " ".join(_cell_text(v) for v in row if not pd.isna(v) and v != "") for row in raw.itertuples(index=False)
     )
 
 

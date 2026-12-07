@@ -47,6 +47,12 @@ _LIGATURE_RE = re.compile(r"ffi|ffl|ff|fi|fl")
 _HYPHEN_BREAK = "\x00"
 
 
+# Ligatures whose letters a line-break hyphen split ("ef-\nfect").
+_BROKEN_LIGATURE_RE = re.compile(
+    "|".join(f"{_HYPHEN_BREAK}?".join(lig) for lig in _LIGATURE_RE.pattern.split("|"))
+)
+
+
 def _canonical(text: str) -> str:
     """NFKC (ligatures), unified quotes/dashes, ambiguous line-break hyphens, collapsed spaces."""
     t = unicodedata.normalize("NFKC", text).translate(_PUNCT_MAP).replace(_HYPHEN_BREAK, " ")
@@ -126,7 +132,7 @@ def _quote_matches_text(quote: str, target_text: str) -> bool:
         return True
     if _LOST_GLYPH_RE.search(t_canon):
         # Ligature glyphs the PDF font could not map (e.g. "classi?cation" for "classification").
-        lossy_t = _LIGATURE_RE.sub("", _tokens(_LOST_GLYPH_RE.sub("", t_canon)))
+        lossy_t = _BROKEN_LIGATURE_RE.sub("", _tokens(_LOST_GLYPH_RE.sub("", t_canon)))
         return _segments_in_order(q_canon, lossy_t, lambda seg: _LIGATURE_RE.sub("", seg))
     return False
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pandas as pd
 
 
@@ -20,9 +22,10 @@ def promote_header_row(raw: pd.DataFrame, max_scan: int = 15) -> pd.DataFrame:
     if raw.empty:
         return raw
     widest = int(raw.notna().sum(axis=1).max())
+    min_filled = max(2, math.ceil(0.8 * widest))
     header_idx = 0
     for idx in range(min(max_scan, len(raw))):
-        if int(raw.iloc[idx].notna().sum()) >= max(2, int(0.6 * widest)):
+        if int(raw.iloc[idx].notna().sum()) >= min_filled:
             header_idx = idx
             break
     row = raw.iloc[header_idx]
@@ -31,4 +34,5 @@ def promote_header_row(raw: pd.DataFrame, max_scan: int = 15) -> pd.DataFrame:
     ]
     body = raw.iloc[header_idx + 1 :].reset_index(drop=True)
     body.columns = _dedupe(header)
-    return body.dropna(axis=1, how="all").dropna(axis=0, how="all").reset_index(drop=True)
+    unnamed_empty = [c for c in body.columns if c.startswith("Unnamed: ") and body[c].isna().all()]
+    return body.drop(columns=unnamed_empty).dropna(axis=0, how="all").reset_index(drop=True)

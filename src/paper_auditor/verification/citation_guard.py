@@ -47,7 +47,21 @@ def _canonical(text: str) -> str:
     return normalize_text(t)
 
 
+_NUMERIC_MARKS = (
+    (re.compile(r"(?<=\d)[.,](?=\d)"), "d"),
+    (re.compile(r"(?<![0-9a-z])-(?=\.?\d)"), "m"),
+    (re.compile(r"<"), "lt"),
+    (re.compile(r">"), "gt"),
+    (re.compile(r"="), "eq"),
+    (re.compile(r"\u00b1"), "pm"),
+    (re.compile(r"%"), "pc"),
+)
+
+
 def _alnum(text: str) -> str:
+    """Drop punctuation/spacing but keep marks that change a number's meaning (1.25 vs 125, <, -)."""
+    for pattern, repl in _NUMERIC_MARKS:
+        text = pattern.sub(repl, text)
     return re.sub(r"[^0-9a-z]+", "", text)
 
 

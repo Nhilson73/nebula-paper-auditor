@@ -219,6 +219,23 @@ def test_csv_row_quotes_with_wrong_values_are_stripped(cite_bundle, quote: str):
     assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is None
 
 
+def test_csv_row_quotes_reported_by_antigravity(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    rows = [f"E{i},0.{50 + i},16{i},0.1{i},18{i},0.1{i},2000" for i in range(8)]
+    (folder / "t3.csv").write_text("allele,f1,n1,f2,n2,f3,n3\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    (folder / "t2.csv").write_text("model,auc,lo,se,p\nbase,0.534,0.581,0.047,0.01\n", encoding="utf-8")
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(file: str, quote: str) -> bool:
+        return verify_citation(_c(file=file, location="row", quote=quote), bundle, collection=col) is not None
+
+    assert ok("t3.csv", "E7,0.57,167,0.17,187,0.17,2000") and ok("t2.csv", "0.534, 0.581, 0.047, 0.01")
+    assert not ok("t3.csv", "E7,0.57,167,0.17,187,0.17,200") and not ok("t2.csv", "0.534, 0.58, 0.047, 0.01")
+
+
 def test_code_quotes_keep_operators(tmp_path: Path):
     folder = tmp_path / "col" / "P1"
     folder.mkdir(parents=True)

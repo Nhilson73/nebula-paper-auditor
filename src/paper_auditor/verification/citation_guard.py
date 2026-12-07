@@ -48,63 +48,69 @@ def _canonical(text: str) -> str:
 
 
 _NUMERIC_MARKS = (
-    (re.compile(r"(?<=\d)[.,]\s*(?=\d)"), "d"),
+    (re.compile(r"(?<=\d)\.\s?(?=\d)"), "d"),
     (re.compile(r"(?<![0-9a-z])-(?=\.?\d)"), "m"),
-    (re.compile(r"<"), "lt"),
-    (re.compile(r">"), "gt"),
-    (re.compile(r"="), "eq"),
-    (re.compile(r"\u00b1"), "pm"),
-    (re.compile(r"%"), "pc"),
+    (re.compile(r"<"), " lt "),
+    (re.compile(r">"), " gt "),
+    (re.compile(r"="), " eq "),
+    (re.compile(r"\u00b1"), " pm "),
+    (re.compile(r"%"), " pc "),
 )
 
 
-def _alnum(text: str) -> str:
-    """Drop punctuation/spacing but keep marks that change a number's meaning (1.25 vs 125, <, -)."""
+def _tokens(text: str) -> str:
+    """Space-separated alphanumeric tokens; keeps marks that change a number's meaning (1.25 vs 1, 25; <; -)."""
     for pattern, repl in _NUMERIC_MARKS:
         text = pattern.sub(repl, text)
-    return re.sub(r"[^0-9a-z]+", "", text)
+    return re.sub(r"[^0-9a-z]+", " ", text).strip()
+
+
+def trim_quote(text: str, limit: int) -> str:
+    """Cut a quote at a word boundary so it still matches the source on whole tokens."""
+    if len(text) <= limit:
+        return text
+    cut = text[: limit + 1].rsplit(None, 1)[0]
+    return cut if cut else text[:limit]
 
 
 def _has_quote(quote: str) -> bool:
-    return len(_alnum(_canonical(quote or ""))) >= MIN_QUOTE_ALNUM
+    return len(_tokens(_canonical(quote or "")).replace(" ", "")) >= MIN_QUOTE_ALNUM
 
 
-def _segment_found(segment: str, t_alnum: str, start: int) -> int:
-    """Return end offset (in alnum space) of the verbatim segment, or -1 if absent."""
-    seg_alnum = _alnum(segment)
-    if not seg_alnum:
+def _segment_found(seg_tokens: str, padded_target: str, start: int) -> int:
+    """End offset of the segment matched on whole-token boundaries, or -1 if absent."""
+    if not seg_tokens:
         return start
-    idx = t_alnum.find(seg_alnum, start)
-    return -1 if idx < 0 else idx + len(seg_alnum)
+    idx = padded_target.find(f" {seg_tokens} ", start)
+    return -1 if idx < 0 else idx + len(seg_tokens) + 1
 
 
 def _quote_matches_text(quote: str, target_text: str) -> bool:
-    """Verbatim match only: every character of the quote must appear in order on the target.
+    """Verbatim match only: every token of the quote must appear in order, on token boundaries.
 
-    Tolerated: case, whitespace, ligatures, curly quotes, dash variants, PDF line-break
-    hyphenation, and explicit ellipses ("...") between verbatim segments.
+    Tolerated: case, whitespace/punctuation between tokens, ligatures, curly quotes, dash variants,
+    PDF line-break hyphenation, and explicit ellipses ("...") between verbatim segments.
     """
     q_canon = _canonical(quote or "")
     t_canon = _canonical(target_text)
-    if not _alnum(q_canon):
+    if not _tokens(q_canon):
         return False
     if not _has_quote(quote):
-        return re.search(rf"(?<![0-9a-z]){re.escape(q_canon)}(?![0-9a-z])", t_canon) is not None
-    if q_canon in t_canon:
-        return True
-    if _segments_in_order(q_canon, _alnum(t_canon)):
+        return f" {_tokens(q_canon)} " in f" {_tokens(t_canon)} "
+    if _segments_in_order(q_canon, _tokens(t_canon)):
         return True
     if _LOST_GLYPH_RE.search(t_canon):
         # Ligature glyphs the PDF font could not map (e.g. "classi?cation" for "classification").
-        lossy_t = _LIGATURE_RE.sub("", _alnum(_LOST_GLYPH_RE.sub("", t_canon)))
-        return _segments_in_order(_LIGATURE_RE.sub("", q_canon), lossy_t)
+        lossy_t = _LIGATURE_RE.sub("", _tokens(_LOST_GLYPH_RE.sub("", t_canon)))
+        return _segments_in_order(q_canon, lossy_t, lambda seg: _LIGATURE_RE.sub("", seg))
     return False
 
 
-def _segments_in_order(q_canon: str, t_alnum: str) -> bool:
+def _segments_in_order(q_canon: str, t_tokens: str, transform=lambda seg: seg) -> bool:
+    padded = f" {t_tokens} "
     pos = 0
     for segment in _ELLIPSIS_RE.split(q_canon):
-        pos = _segment_found(segment, t_alnum, pos)
+        pos = _segment_found(transform(_tokens(segment)), padded, pos)
         if pos < 0:
             return False
     return True

@@ -36,7 +36,7 @@ from paper_auditor.schemas import (
     ReviewDossier,
     RunTelemetry,
 )
-from paper_auditor.verification.citation_guard import filter_and_verify_citations
+from paper_auditor.verification.citation_guard import filter_and_verify_citations, trim_quote
 from paper_auditor.verification.cross_paper import (
     detect_deterministic_conflicts,
     detect_shared_data_studies,
@@ -220,7 +220,7 @@ def _extract_deterministic_claims(bundle: PaperBundle, max_claims: int = 8) -> l
                             file=bundle.main_pdf.rel_path,
                             page=page.page,
                             location=f"Page {page.page}, {page.section}",
-                            quote=s[:180],
+                            quote=trim_quote(s, 180),
                             verified=True,
                         ),
                     )

@@ -17,6 +17,7 @@ from pathlib import Path
 from paper_auditor.ingestion import tables
 from paper_auditor.ingestion.collection_loader import PaperBundle
 from paper_auditor.schemas import Citation, ExecutedScriptLog
+from paper_auditor.verification.citation_guard import trim_quote
 
 _BLOCKED_IMPORTS = {
     "socket",
@@ -488,7 +489,7 @@ def run_deterministic_paper_checks(
                     paper_id=bundle.paper_id,
                     file=spdf.rel_path,
                     location="Page 1, Correction/Erratum",
-                    quote=excerpt[:160],
+                    quote=trim_quote(excerpt, 160),
                     page=1,
                     verified=True,
                 )

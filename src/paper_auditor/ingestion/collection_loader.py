@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 import pymupdf
 
+from paper_auditor.ingestion.tables import promote_header_row
+
 logger = logging.getLogger(__name__)
 
 _GENERIC_PDF_TITLES = {
@@ -275,38 +277,6 @@ def _profile_dataframe(
 MAX_TABLE_ROWS = 50_000
 
 
-def _promote_header_row(raw: pd.DataFrame, max_scan: int = 15) -> pd.DataFrame:
-    """Use the first mostly-text, well-filled row as header (titles/notes above tables are common)."""
-    if raw.empty:
-        return raw
-    widest = int(raw.notna().sum(axis=1).max())
-    for idx in range(min(max_scan, len(raw))):
-        row = raw.iloc[idx]
-        filled = row.dropna()
-        if len(filled) < max(2, int(0.6 * widest)):
-            continue
-        texty = sum(1 for v in filled if isinstance(v, str) and not _looks_numeric(v))
-        if texty >= 0.6 * len(filled):
-            header = [
-                str(v).strip() if pd.notna(v) and str(v).strip() else f"Unnamed: {i}"
-                for i, v in enumerate(row)
-            ]
-            body = raw.iloc[idx + 1 :].reset_index(drop=True)
-            body.columns = header
-            return body.dropna(axis=1, how="all").dropna(axis=0, how="all")
-    body = raw.iloc[1:].reset_index(drop=True)
-    body.columns = [str(v) if pd.notna(v) else f"Unnamed: {i}" for i, v in enumerate(raw.iloc[0])]
-    return body
-
-
-def _looks_numeric(value: str) -> bool:
-    try:
-        float(value.replace(",", ""))
-        return True
-    except ValueError:
-        return False
-
-
 def _cap_rows(df: pd.DataFrame, label: str, warnings: list[str]) -> pd.DataFrame:
     if len(df) > MAX_TABLE_ROWS:
         warnings.append(
@@ -337,7 +307,7 @@ def parse_tabular_file(path: Path, rel_path: str) -> tuple[list[TabularSheetProf
             for sheet in xl.sheet_names[:20]:
                 try:
                     raw = pd.read_excel(xl, sheet_name=sheet, header=None, nrows=MAX_TABLE_ROWS + 16)
-                    df = _cap_rows(_promote_header_row(raw), f"{rel_path} [sheet '{sheet}']", warnings)
+                    df = _cap_rows(promote_header_row(raw), f"{rel_path} [sheet '{sheet}']", warnings)
                     if not df.empty:
                         profiles.append(_profile_dataframe(df, rel_path=rel_path, sheet_name=str(sheet)))
                 except Exception as exc:  # noqa: BLE001
@@ -450,7 +420,10 @@ def _discover_paper_folders(collection_root: Path) -> list[tuple[str, Path]]:
     # Loose PDFs at the root are papers too (flat collection or mixed folders + PDFs)
     folder_ids = {pid for pid, _ in paper_folders}
     for pdf in sorted(collection_root.glob("*.pdf")):
-        pid = pdf.stem if pdf.stem not in folder_ids else f"{pdf.stem}_pdf"
+        pid, n = pdf.stem, 1
+        while pid in folder_ids:
+            pid, n = f"{pdf.stem}_pdf{'' if n == 1 else n}", n + 1
+        folder_ids.add(pid)
         paper_folders.append((pid, pdf))
     return paper_folders
 

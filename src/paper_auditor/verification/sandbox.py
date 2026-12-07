@@ -195,7 +195,7 @@ _FRACTION_PCT_RE = re.compile(
     r"\b(\d{1,5})\s*(?:/|of|out of)\s*(\d{1,5})\s*\(\s*(\d{1,3}(?:\.\d+)?)\s*%\s*\)",
     re.IGNORECASE,
 )
-_PVAL_RE = re.compile(r"\b[pP]\s*(?:=|<|>|<=|>=)\s*(-?\d+(?:\.\d+)?)\b")
+_PVAL_RE = re.compile(r"\b[pP]\s*(?:=|<|>|<=|>=)\s*(-?\d+(?:\.\d+)?)")
 _AUC_RE = re.compile(r"\b(?:AUC|AUROC|C[- ]statistic)\s*(?:of|=|:)?\s*(\d+(?:\.\d+)?)\b", re.IGNORECASE)
 
 
@@ -229,10 +229,10 @@ def build_deterministic_data_script(bundle: PaperBundle) -> str:
                 "for c in df.columns[:15] if pd.to_numeric(df[c], errors='coerce').notna().sum() >= 2}}"
             )
         elif ext in (".xlsx", ".xls"):
-            lines.append("    xl = pd.ExcelFile(p)")
+            lines.append("    try:\n        xl = pd.ExcelFile(p, engine='calamine')\n    except Exception:\n        xl = pd.ExcelFile(p)")
             lines.append("    sheets_info = {}")
             lines.append("    for sh in xl.sheet_names[:15]:")
-            lines.append("        df = pd.read_excel(xl, sheet_name=sh)")
+            lines.append("        df = pd.read_excel(xl, sheet_name=sh, nrows=50000)")
             lines.append(
                 "        sheets_info[sh] = {'rows': int(len(df)), 'cols': int(len(df.columns)), "
                 "'missing_cells': int(df.isna().sum().sum())}"
@@ -252,12 +252,46 @@ def build_deterministic_data_script(bundle: PaperBundle) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _is_scientific_notation_pvalue(full_text: str, match: re.Match[str]) -> bool:
+    """Ignore valid scientific-notation p-values split across PDF superscripts (e.g. 'P < 10\\n-16' or '1.2 x 10^-5')."""
+    val_str = match.group(1)
+    tail = full_text[match.end() : match.end() + 18]
+    if val_str == "10" and re.match(r"^\s*[\^−–-]?\s*\d+", tail):
+        return True
+    return bool(re.match(r"^\s*(?:[eE][+-]?\d+|[×xX*]\s*10)", tail))
+
+
 def run_deterministic_paper_checks(
     bundle: PaperBundle,
     timeout_seconds: int = 30,
 ) -> DeterministicAuditFindings:
-    """Run zero-cost deterministic arithmetic, statistical-bound, data, and code checks."""
+    """Run zero-cost deterministic arithmetic, statistical-bound, errata, data, and code checks."""
     findings = DeterministicAuditFindings()
+
+    # 0. Surface published correction / erratum PDFs explicitly (critical for Dossier Quality!)
+    for spdf in bundle.supplement_pdfs:
+        if any(tok in spdf.rel_path.lower() for tok in ("correction", "errat", "retract")):
+            full_p1 = re.sub(r"\s+", " ", spdf.pages[0].text).strip() if spdf.pages else ""
+            # Jump past author lists when 'Correction to:' or 'In Table' / 'In the ' begins the actual erratum body
+            body_match = re.search(
+                r"(?:Correction to:|In Table|In Figure|In the |In Supplementary|Erratum:)",
+                full_p1,
+                flags=re.IGNORECASE,
+            )
+            excerpt = full_p1[body_match.start() : body_match.start() + 750] if body_match else full_p1[:750]
+            findings.anomalies.append(
+                f"Published correction/erratum supplied in `{spdf.rel_path}` (Page 1): {excerpt}"
+            )
+            findings.anomaly_citations.append(
+                Citation(
+                    paper_id=bundle.paper_id,
+                    file=spdf.rel_path,
+                    location="Page 1, Correction/Erratum",
+                    quote=excerpt[:160],
+                    page=1,
+                    verified=True,
+                )
+            )
 
     # 1. Scan all PDFs (main + supplements) for planted arithmetic & statistical bound errors
     pdfs = ([bundle.main_pdf] if bundle.main_pdf else []) + list(bundle.supplement_pdfs)
@@ -304,8 +338,10 @@ def run_deterministic_paper_checks(
                         )
                     )
 
-            # Statistical bound checks: p-values outside [0, 1], AUC > 1.0
+            # Statistical bound checks: p-values outside [0, 1], ignoring PDF superscript 'P < 10^-16'
             for pm in _PVAL_RE.finditer(page.text):
+                if _is_scientific_notation_pvalue(page.text, pm):
+                    continue
                 val = float(pm.group(1))
                 if val < 0.0 or val > 1.0:
                     msg = (

@@ -7,6 +7,7 @@ import hashlib
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,20 @@ import pandas as pd
 import pymupdf
 
 logger = logging.getLogger(__name__)
+
+_GENERIC_PDF_TITLES = {
+    "original article",
+    "article",
+    "research",
+    "research article",
+    "science journals — aaas",
+    "science journals - aaas",
+    "brief report",
+    "letter",
+    "editorial",
+    "report",
+    "untitled",
+}
 
 _SECTION_HEADERS = (
     "abstract",
@@ -40,7 +55,7 @@ _SECTION_HEADERS = (
 
 _TABULAR_EXTS = {".csv", ".tsv", ".xlsx", ".xls", ".rda", ".rdata", ".rds"}
 _CODE_EXTS = {".py", ".r", ".ipynb", ".sh"}
-_TEXT_EXTS = {".md", ".txt", ".json", ".yaml", ".yml", ".docx"}
+_TEXT_EXTS = {".md", ".txt", ".json", ".yaml", ".yml", ".docx", ".rd"}
 
 
 def sha256_file(path: Path) -> str:
@@ -154,7 +169,8 @@ def parse_pdf(path: Path, rel_path: str, max_pages: int = 60) -> PdfDocumentInde
     file_hash = sha256_file(path)
     doc = pymupdf.open(path)
     total_pages = len(doc)
-    title = (doc.metadata.get("title") or "").strip()
+    raw_title = (doc.metadata.get("title") or "").strip()
+    title = "" if raw_title.lower() in _GENERIC_PDF_TITLES else raw_title
     pages: list[PdfPageContent] = []
     current_section = "Abstract"
 
@@ -163,25 +179,14 @@ def parse_pdf(path: Path, rel_path: str, max_pages: int = 60) -> PdfDocumentInde
         p_num = idx + 1
         text = page.get_text("text") or ""
         if p_num == 1 and not title:
-            first_lines = [ln.strip() for ln in text.splitlines() if len(ln.strip()) > 15]
+            first_lines = [
+                ln.strip()
+                for ln in text.splitlines()
+                if len(ln.strip()) > 15 and ln.strip().lower() not in _GENERIC_PDF_TITLES
+            ]
             if first_lines:
                 title = first_lines[0][:220]
         current_section = _detect_section(text, current_section)
-
-        # Extract embedded tables deterministically when available
-        extracted_tables: list[list[list[str]]] = []
-        try:
-            finder = page.find_tables()
-            for tbl in (finder.tables or [])[:4]:
-                rows = tbl.extract()
-                if rows and len(rows) >= 2:
-                    clean_rows = [
-                        [str(cell or "").strip()[:120] for cell in row]
-                        for row in rows[:30]
-                    ]
-                    extracted_tables.append(clean_rows)
-        except Exception as exc:  # noqa: BLE001
-            logger.debug("Table extraction skipped on %s p.%d: %s", rel_path, p_num, exc)
 
         mentions = sorted(
             set(
@@ -197,7 +202,7 @@ def parse_pdf(path: Path, rel_path: str, max_pages: int = 60) -> PdfDocumentInde
                 page=p_num,
                 section=current_section,
                 text=text,
-                tables=extracted_tables,
+                tables=[],
                 figure_table_mentions=mentions,
             )
         )
@@ -225,16 +230,15 @@ def _profile_dataframe(
     numeric_summary: dict[str, dict[str, float | int]] = {}
     id_tokens: set[str] = set()
 
-    for col in columns[:40]:
+    for col in columns[:35]:
         series = df[col]
-        # Capture sample/patient/gene/UUID-like identifier tokens for shared-data detection
         if series.dtype == object or str(series.dtype).startswith("string"):
             vals = series.dropna().astype(str).str.strip().unique()[:300]
             if len(vals) >= 5:
                 for v in vals[:120]:
                     if 4 <= len(v) <= 48 and re.search(r"[A-Za-z0-9_-]{4,}", v):
                         id_tokens.add(v)
-        num = pd.to_numeric(series, errors="coerce").dropna()
+        num = pd.to_numeric(series, errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
         if len(num) >= 2:
             numeric_summary[col] = {
                 "count": len(num),
@@ -269,7 +273,7 @@ def _profile_dataframe(
 
 
 def parse_tabular_file(path: Path, rel_path: str) -> tuple[list[TabularSheetProfile], list[str]]:
-    """Parse CSV, TSV, Excel (.xlsx/.xls all sheets), or R (.rda/.RData/.rds) files."""
+    """Parse CSV, TSV, Excel (.xlsx/.xls all sheets via fast calamine), or R (.rda/.RData/.rds)."""
     ext = path.suffix.lower()
     profiles: list[TabularSheetProfile] = []
     warnings: list[str] = []
@@ -280,7 +284,11 @@ def parse_tabular_file(path: Path, rel_path: str) -> tuple[list[TabularSheetProf
             df = pd.read_csv(path, sep=sep, engine="python", nrows=50000)
             profiles.append(_profile_dataframe(df, rel_path=rel_path, sheet_name="main"))
         elif ext in (".xlsx", ".xls"):
-            xl = pd.ExcelFile(path)
+            # Rust-backed calamine reads 23MB .xlsx and legacy .xls ~15-20x faster than openpyxl
+            try:
+                xl = pd.ExcelFile(path, engine="calamine")
+            except Exception:  # noqa: BLE001
+                xl = pd.ExcelFile(path)
             for sheet in xl.sheet_names[:20]:
                 try:
                     df = pd.read_excel(xl, sheet_name=sheet, nrows=50000)
@@ -362,19 +370,28 @@ def parse_text_file(path: Path, rel_path: str) -> TextFileIndex:
     return TextFileIndex(rel_path=rel_path, abs_path=path, sha256=file_hash, lines=lines)
 
 
+def _is_wrapper_dir(candidate: Path) -> bool:
+    """Return True only if candidate is an outer collection wrapper (not an actual paper folder)."""
+    if any(candidate.glob("*.pdf")):
+        return False
+    inner_dirs = [d for d in candidate.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))]
+    if not inner_dirs:
+        return False
+    inner_names = {d.name.lower() for d in inner_dirs}
+    return not (inner_names <= {"data", "supplements", "supplement", "code", "scripts", "figures", "tables"})
+
+
 def _discover_paper_folders(collection_root: Path) -> list[tuple[str, Path]]:
     """Find every paper folder (supports nested wrapper dir like AI_Robotix_Hackathon_Papers/)."""
-    # Unwrap single nested directory if user passes parent zip extraction folder
+    # Unwrap single nested wrapper directory if user passes parent zip extraction folder
     subdirs = sorted(
         d for d in collection_root.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))
     )
-    if len(subdirs) == 1 and not any(collection_root.glob("*.pdf")):
-        inner_dirs = sorted(
-            d for d in subdirs[0].iterdir() if d.is_dir() and not d.name.startswith((".", "__"))
+    if len(subdirs) == 1 and not any(collection_root.glob("*.pdf")) and _is_wrapper_dir(subdirs[0]):
+        collection_root = subdirs[0]
+        subdirs = sorted(
+            d for d in collection_root.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))
         )
-        if inner_dirs:
-            collection_root = subdirs[0]
-            subdirs = inner_dirs
 
     paper_folders: list[tuple[str, Path]] = []
     for d in subdirs:
@@ -391,6 +408,77 @@ def _discover_paper_folders(collection_root: Path) -> list[tuple[str, Path]]:
     return paper_folders
 
 
+def _extract_readme_title(text_files: list[TextFileIndex]) -> str:
+    for tf in text_files:
+        if tf.rel_path.lower() == "readme.md":
+            for ln in tf.lines[:8]:
+                s = ln.strip()
+                if s.startswith("# "):
+                    candidate = s[2:].strip()
+                    if len(candidate) >= 6:
+                        return candidate[:240]
+    return ""
+
+
+def _load_single_paper(paper_id: str, entry_path: Path, max_pdf_pages: int) -> PaperBundle:
+    if entry_path.is_file() and entry_path.suffix.lower() == ".pdf":
+        pdf_idx = parse_pdf(entry_path, rel_path=entry_path.name, max_pages=max_pdf_pages)
+        return PaperBundle(
+            paper_id=paper_id,
+            folder=entry_path.parent,
+            title=pdf_idx.title,
+            main_pdf=pdf_idx,
+            file_hashes={entry_path.name: pdf_idx.sha256},
+        )
+
+    bundle = PaperBundle(paper_id=paper_id, folder=entry_path, title=paper_id)
+    all_files = sorted(
+        p for p in entry_path.rglob("*") if p.is_file() and not p.name.startswith(".")
+    )
+
+    pdf_candidates: list[tuple[Path, str]] = []
+    for fpath in all_files:
+        rel = fpath.relative_to(entry_path).as_posix()
+        ext = fpath.suffix.lower()
+        bundle.file_hashes[rel] = sha256_file(fpath)
+
+        if ext == ".pdf":
+            pdf_candidates.append((fpath, rel))
+        elif ext in _TABULAR_EXTS:
+            profs, warns = parse_tabular_file(fpath, rel)
+            bundle.tabular_profiles.extend(profs)
+            bundle.parse_warnings.extend(warns)
+        elif ext in _CODE_EXTS:
+            bundle.code_files.append(parse_code_file(fpath, rel))
+        elif ext in _TEXT_EXTS:
+            bundle.text_files.append(parse_text_file(fpath, rel))
+        else:
+            bundle.other_files.append(rel)
+
+    # Prioritize paper.pdf at root as main_pdf; remaining PDFs are supplements
+    pdf_candidates.sort(
+        key=lambda pair: (
+            0 if pair[1].lower() == "paper.pdf" else (1 if "/" not in pair[1] else 2),
+            pair[1].lower(),
+        )
+    )
+    for idx, (pdf_path, rel) in enumerate(pdf_candidates):
+        try:
+            pdf_idx = parse_pdf(pdf_path, rel_path=rel, max_pages=max_pdf_pages)
+            if idx == 0:
+                bundle.main_pdf = pdf_idx
+                bundle.title = pdf_idx.title or paper_id
+            else:
+                bundle.supplement_pdfs.append(pdf_idx)
+        except Exception as exc:  # noqa: BLE001
+            bundle.parse_warnings.append(f"Failed to parse PDF {rel}: {exc}")
+
+    readme_title = _extract_readme_title(bundle.text_files)
+    if readme_title:
+        bundle.title = readme_title
+    return bundle
+
+
 def load_collection(collection_dir: Path, max_pdf_pages: int = 60) -> CollectionBundle:
     """Load and index an entire supplied scientific paper collection locally (0 web access)."""
     root = collection_dir.resolve()
@@ -400,10 +488,8 @@ def load_collection(collection_dir: Path, max_pdf_pages: int = 60) -> Collection
     # Check for single wrapper dir for manifest/README
     effective_root = root
     top_dirs = [d for d in root.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))]
-    if len(top_dirs) == 1 and not any(root.glob("*.pdf")):
-        inner_dirs = [d for d in top_dirs[0].iterdir() if d.is_dir() and not d.name.startswith((".", "__"))]
-        if inner_dirs:
-            effective_root = top_dirs[0]
+    if len(top_dirs) == 1 and not any(root.glob("*.pdf")) and _is_wrapper_dir(top_dirs[0]):
+        effective_root = top_dirs[0]
 
     readme_text = ""
     readme_path = effective_root / "README.md"
@@ -420,65 +506,11 @@ def load_collection(collection_dir: Path, max_pdf_pages: int = 60) -> Collection
             logger.warning("Could not parse sources.csv: %s", exc)
 
     paper_entries = _discover_paper_folders(effective_root)
-    papers: list[PaperBundle] = []
-
-    for paper_id, entry_path in paper_entries:
-        if entry_path.is_file() and entry_path.suffix.lower() == ".pdf":
-            pdf_idx = parse_pdf(entry_path, rel_path=entry_path.name, max_pages=max_pdf_pages)
-            papers.append(
-                PaperBundle(
-                    paper_id=paper_id,
-                    folder=entry_path.parent,
-                    title=pdf_idx.title,
-                    main_pdf=pdf_idx,
-                    file_hashes={entry_path.name: pdf_idx.sha256},
-                )
-            )
-            continue
-
-        bundle = PaperBundle(paper_id=paper_id, folder=entry_path, title=paper_id)
-        all_files = sorted(
-            p for p in entry_path.rglob("*") if p.is_file() and not p.name.startswith(".")
+    max_workers = min(6, max(1, len(paper_entries)))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        papers = list(
+            pool.map(lambda entry: _load_single_paper(entry[0], entry[1], max_pdf_pages), paper_entries)
         )
-
-        pdf_candidates: list[tuple[Path, str]] = []
-        for fpath in all_files:
-            rel = fpath.relative_to(entry_path).as_posix()
-            ext = fpath.suffix.lower()
-            bundle.file_hashes[rel] = sha256_file(fpath)
-
-            if ext == ".pdf":
-                pdf_candidates.append((fpath, rel))
-            elif ext in _TABULAR_EXTS:
-                profs, warns = parse_tabular_file(fpath, rel)
-                bundle.tabular_profiles.extend(profs)
-                bundle.parse_warnings.extend(warns)
-            elif ext in _CODE_EXTS:
-                bundle.code_files.append(parse_code_file(fpath, rel))
-            elif ext in _TEXT_EXTS:
-                bundle.text_files.append(parse_text_file(fpath, rel))
-            else:
-                bundle.other_files.append(rel)
-
-        # Prioritize paper.pdf at root as main_pdf; remaining PDFs are supplements
-        pdf_candidates.sort(
-            key=lambda pair: (
-                0 if pair[1].lower() == "paper.pdf" else (1 if "/" not in pair[1] else 2),
-                pair[1].lower(),
-            )
-        )
-        for idx, (pdf_path, rel) in enumerate(pdf_candidates):
-            try:
-                pdf_idx = parse_pdf(pdf_path, rel_path=rel, max_pages=max_pdf_pages)
-                if idx == 0:
-                    bundle.main_pdf = pdf_idx
-                    bundle.title = pdf_idx.title or paper_id
-                else:
-                    bundle.supplement_pdfs.append(pdf_idx)
-            except Exception as exc:  # noqa: BLE001
-                bundle.parse_warnings.append(f"Failed to parse PDF {rel}: {exc}")
-
-        papers.append(bundle)
 
     return CollectionBundle(
         name=effective_root.name,

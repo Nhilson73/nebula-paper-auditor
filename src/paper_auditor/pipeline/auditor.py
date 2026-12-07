@@ -125,6 +125,15 @@ def _build_paper_context_digest(
             code_lines.append(f"File: {cf.rel_path} ({cf.language})\n{cf.numbered_preview(180)}")
         parts.append("\n".join(code_lines))
 
+    if bundle.text_files:
+        doc_lines = ["\n=== SUPPLIED DOCUMENTATION / .Rd / README FILES ==="]
+        for tf in bundle.text_files[:8]:
+            if tf.rel_path.lower().endswith("license"):
+                continue
+            preview = "\n".join(tf.lines[:60])
+            doc_lines.append(f"File: {tf.rel_path}\n{preview[:2000]}")
+        parts.append("\n".join(doc_lines))
+
     if det.anomalies or det.verified_facts or det.executed_logs:
         det_lines = ["\n=== DETERMINISTIC SANDBOX & ARITHMETIC CHECKS ==="]
         if det.anomalies:
@@ -367,12 +376,17 @@ async def audit_single_paper(
         "You are a rigorous scientific reproduction engineer. "
         "Using ONLY the supplied paper and local files (NEVER external knowledge), do two things:\n"
         "1) Extract up to 8 numbered main_claims with EXACT verbatim quotes, file paths, and page numbers.\n"
-        "2) If tabular data files (.xlsx, .csv, .tsv, .rda) are supplied, write a concise, self-contained "
-        "Python verification script (`verification_python_script`) using pandas/numpy/scipy/openpyxl/rdata "
+        "2) If tabular data files (.xlsx, .xls, .csv, .tsv, .rda) are supplied, write a concise, self-contained "
+        "Python verification script (`verification_python_script`) using pandas/numpy/scipy/rdata "
         "that loads the local relative file paths and RECOMPUTES key numbers (sample counts n, percentages, "
-        "means/SDs, odds ratios, p-values, sensitivity/specificity, AUC, table totals) and prints a clear "
-        "COMPUTED vs REPORTED comparison. Never use network libraries (requests/urllib/socket). "
-        "Leave `verification_python_script` empty if no data files are supplied."
+        "means/SDs, odds ratios, p-values, sensitivity/specificity, AUC, table totals, and checking whether "
+        "any errors noted in supplied correction/erratum PDFs still appear in the supplied data tables) and "
+        "prints a clear COMPUTED vs REPORTED comparison (<3500 chars).\n"
+        "Engineering rules for `verification_python_script`:\n"
+        "- For .xlsx/.xls files, use `pd.read_excel(..., engine='calamine')` (fast Rust engine) and exact sheet names from SUPPLIED TABULAR DATA PROFILES.\n"
+        "- For .rda/.RData files, use `import rdata; conv = rdata.conversion.convert(rdata.parser.parse_file(path))`.\n"
+        "- Wrap each independent verification block in `try: ... except Exception as e: print('CHECK_ERR:', e)` so one sheet quirk never aborts remaining checks.\n"
+        "- Never use network libraries (requests/urllib/socket). Leave empty if no data files are supplied."
     )
     plan, usage1 = await gateway.structured_call(
         role="extraction",

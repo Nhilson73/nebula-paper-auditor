@@ -16,8 +16,7 @@ _KNOWN_COHORT_PATTERNS = [
     ("dbGaP Accession", r"\bphs\d{6}(?:\.v\d+)?\b"),
     ("GEO Accession", r"\bgse\d{4,7}\b"),
     ("Synapse Dataset", r"\bsyn\d{5,9}\b"),
-    ("Johns Hopkins Cohort / Tissue Bank", r"\bjohns hopkins\b"),
-    ("Duke / Alzheimer's Disease Research Center", r"\balzheimer'?s?\s+disease\s+research\s+center\b"),
+    ("Duke Alzheimer's Disease Research Center", r"\bduke\s+alzheimer'?s?\s+disease\s+research\s+center\b"),
 ]
 
 

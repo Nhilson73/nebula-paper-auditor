@@ -163,3 +163,46 @@ def test_single_command_cli_runs_cleanly(tmp_path: Path):
     assert rc == 0
     assert (cli_out / "COLLECTION_SUMMARY.md").exists()
     assert (cli_out / "RUN_TELEMETRY.json").exists()
+
+
+@pytest.mark.asyncio
+async def test_scientific_notation_pvalue_correction_pdf_and_readme_title(tmp_path: Path):
+    col = tmp_path / "SciNot_Collection"
+    p1 = col / "01_SciNot_And_Erratum"
+    (p1 / "supplements").mkdir(parents=True)
+
+    # Generic journal header in PDF, real title in README.md, valid scientific notation p-values split across lines
+    _make_pdf(
+        p1 / "paper.pdf",
+        "original article",
+        (
+            "Abstract\n"
+            "Sensitivity was significant at P < 10\n-16 and secondary p = 4.6 × 10^-5 in 80/100 (80.0%) cases.\n"
+        ),
+    )
+    _make_pdf(
+        p1 / "supplements" / "author_correction.pdf",
+        "Author Correction",
+        (
+            "Correction to: Nature 2019.\n"
+            "In Supplementary Table 2, columns Y and Z were inadvertently reversed.\n"
+        ),
+    )
+    (p1 / "README.md").write_text("# Clean Real Scientific Title From README\n\nNotes.\n", encoding="utf-8")
+
+    out_dir = tmp_path / "out_scinot"
+    dossiers, _summary, telemetry = await audit_collection(
+        col, out_dir, settings=AuditorSettings(auditor_mode="deterministic")
+    )
+    assert len(dossiers) == 1
+    d = dossiers[0]
+    assert d.title == "Clean Real Scientific Title From README"
+    assert telemetry.total_citations_stripped == 0
+    # Must NOT flag P < 10\n-16 or 4.6 x 10^-5 as invalid p-values
+    assert not any("Invalid p-value" in prob for prob in d.reporting_gaps.documented_problems)
+    # Must explicitly surface the author correction body
+    assert any(
+        "author_correction.pdf" in prob and "columns Y and Z were inadvertently reversed" in prob
+        for prob in d.reporting_gaps.documented_problems
+    )
+

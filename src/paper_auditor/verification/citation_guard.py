@@ -181,7 +181,7 @@ def _cell_text(value) -> str:
 
 
 def _raw_table_text(bundle: PaperBundle, rel_path: str, sheet_name: str = "") -> str:
-    """Full text of a small CSV/TSV or Excel sheet, so rows beyond the indexed sample stay quotable."""
+    """Rows of a small CSV/TSV or Excel sheet (one per line), so rows beyond the indexed sample stay quotable."""
     path = bundle.folder / rel_path
     ext = path.suffix.lower()
     if ext not in (".csv", ".tsv", ".xlsx", ".xls") or not path.is_file():
@@ -317,8 +317,9 @@ def verify_citation(
             # Indexed profile first, then the raw text of small CSV/TSV files and Excel sheets.
             if not _quote_matches_text(
                 citation.quote, _table_search_text([sheet_obj])
-            ) and not _quote_matches_text(
-                citation.quote, _raw_table_text(target_bundle, resolved_file, sheet_obj.sheet_name)
+            ) and not any(
+                _quote_matches_text(citation.quote, row)
+                for row in _raw_table_text(target_bundle, resolved_file, sheet_obj.sheet_name).splitlines()
             ):
                 return None
             quote_ok = True

@@ -213,7 +213,7 @@ def test_csv_row_quotes_beyond_sample_are_verified(cite_bundle, quote: str):
     assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is not None
 
 
-@pytest.mark.parametrize("quote", ["S8,9", "S11,11", "S8,8.5"])
+@pytest.mark.parametrize("quote", ["S8,9", "S11,11", "S8,8.5", "8 S9", "S7,7 S8"])
 def test_csv_row_quotes_with_wrong_values_are_stripped(cite_bundle, quote: str):
     col, bundle = cite_bundle
     assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is None
@@ -294,6 +294,7 @@ def test_small_excel_sheet_rows_beyond_sample_are_quotable(tmp_path: Path):
 
     assert ok("S9 45 0.59") and ok("S11, 55, 0.61")
     assert not ok("S9 45 0.6") and not ok("S9 4 0.59") and not ok("S12 60 0.62")
+    assert not ok("0.59 S10 50") and not ok("S9 45 0.59 S10")
 
 
 def test_small_excel_sheet_keeps_text_cells_that_look_like_nulls(tmp_path: Path):

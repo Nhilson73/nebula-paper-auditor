@@ -113,6 +113,35 @@ def compute_evidence_value_per_resource(
     return evr, cir
 
 
+def merge_cross_paper_conflicts(
+    det_conflicts: list[ConflictItem],
+    llm_conflicts: list[ConflictItem],
+) -> list[ConflictItem]:
+    """Keep verified LLM conflicts and retain at most one deterministic conflict per uncovered pair."""
+    merged: list[ConflictItem] = []
+    covered_pairs: set[tuple[str, str]] = set()
+
+    for cf in llm_conflicts:
+        a, b = cf.paper_a.strip(), cf.paper_b.strip()
+        if not a or not b or a == b:
+            continue
+        pair = (min(a, b), max(a, b))
+        covered_pairs.add(pair)
+        merged.append(cf)
+
+    for cf in det_conflicts:
+        a, b = cf.paper_a.strip(), cf.paper_b.strip()
+        if not a or not b or a == b:
+            continue
+        pair = (min(a, b), max(a, b))
+        if pair in covered_pairs:
+            continue
+        covered_pairs.add(pair)
+        merged.append(cf)
+
+    return merged
+
+
 def _build_paper_context_digest(
     bundle: PaperBundle,
     det: DeterministicAuditFindings,
@@ -138,9 +167,15 @@ def _build_paper_context_digest(
     if bundle.tabular_profiles:
         tab_lines = ["\n=== SUPPLIED TABULAR DATA PROFILES ==="]
         for prof in bundle.tabular_profiles[:15]:
+            hdr_note = (
+                f" | Header row index: {prof.header_row_index} "
+                f"(pass header={prof.header_row_index} to pd.read_excel)"
+                if prof.header_row_index > 0
+                else ""
+            )
             tab_lines.append(
                 f"File: {prof.rel_path} | Sheet/Object: {prof.sheet_name} | "
-                f"Shape: {prof.rows} rows x {prof.cols} cols | Missing cells: {prof.missing_cells}\n"
+                f"Shape: {prof.rows} rows x {prof.cols} cols | Missing cells: {prof.missing_cells}{hdr_note}\n"
                 f"Columns: {prof.columns[:30]}\n"
                 f"Numeric summary (subset): {json.dumps(dict(list(prof.numeric_summary.items())[:10]))}\n"
                 f"Sample rows: {json.dumps(prof.sample_rows[:3])}"
@@ -479,7 +514,8 @@ async def audit_single_paper(
         "any errors noted in supplied correction/erratum PDFs still appear in the supplied data tables) and "
         "prints a clear COMPUTED vs REPORTED comparison (<3500 chars).\n"
         "Engineering rules for `verification_python_script`:\n"
-        "- For .xlsx/.xls files, use `pd.read_excel(..., engine='calamine')` (fast Rust engine) and exact sheet names from SUPPLIED TABULAR DATA PROFILES.\n"
+        "- For .xlsx/.xls files, use `pd.read_excel(..., sheet_name=..., header=<Header row index>, engine='calamine')` "
+        "(default header=0 if not listed) using exact sheet names and Header row index from SUPPLIED TABULAR DATA PROFILES.\n"
         "- For .rda/.RData files, use `import rdata; conv = rdata.conversion.convert(rdata.parser.parse_file(path))`.\n"
         "- Wrap each independent verification block in `try: ... except Exception as e: print('CHECK_ERR:', e)` so one sheet quirk never aborts remaining checks.\n"
         "- Never use network libraries (requests/urllib/socket). Leave empty if no data files are supplied."
@@ -747,6 +783,7 @@ async def audit_collection(
             overview_notes = coll_res.overview_notes
             further_evidence = coll_res.further_evidence_needed or further_evidence
             # Verify every cross-paper conflict citation deterministically (and enforce paper_a != paper_b)!
+            llm_conflicts: list[ConflictItem] = []
             for cf in coll_res.conflicting_findings:
                 if cf.paper_a.strip() == cf.paper_b.strip():
                     continue
@@ -757,7 +794,12 @@ async def audit_collection(
                         vc, st = filter_and_verify_citations([c], target, collection=collection)
                         total_stripped_cites += st
                         valid_cites.extend(vc)
-                conflicts.append(cf.model_copy(update={"citations": valid_cites}))
+                llm_conflicts.append(cf.model_copy(update={"citations": valid_cites}))
+            conflicts = merge_cross_paper_conflicts(conflicts, llm_conflicts)
+        else:
+            conflicts = merge_cross_paper_conflicts(conflicts, [])
+    else:
+        conflicts = merge_cross_paper_conflicts(conflicts, [])
 
     summary = CollectionSummary(
         collection_name=collection.name,

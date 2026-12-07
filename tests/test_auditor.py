@@ -250,3 +250,47 @@ def test_evr_rewards_verified_evidence_and_penalizes_waste_and_hallucinations():
     assert evr_det > evr_hybrid > evr_bloated > 0.0
 
 
+def test_excel_header_row_index_propagated_into_context_digest(tmp_path: Path):
+    from paper_auditor.pipeline.auditor import _build_paper_context_digest
+    from paper_auditor.verification.sandbox import DeterministicAuditFindings
+
+    col = tmp_path / "HeaderIdx_Col"
+    p1 = col / "01_TitleRows"
+    (p1 / "data").mkdir(parents=True)
+    _make_pdf(p1 / "paper.pdf", "Assay Study", "Abstract\nMean sensitivity was 86.7% across runs.\n")
+    raw_rows = [
+        ["Supplementary Table 1", None, None],
+        ["Notes line", None, None],
+        [None, None, None],
+        ["run_id", "sensitivity_pct", "specificity_pct"],
+        ["R1", 86.7, 94.0],
+        ["R2", 86.7, 94.0],
+    ]
+    pd.DataFrame(raw_rows).to_excel(p1 / "data" / "s1.xlsx", index=False, header=False)
+
+    loaded = load_collection(col)
+    bundle = loaded.papers[0]
+    assert len(bundle.tabular_profiles) == 1
+    assert bundle.tabular_profiles[0].header_row_index == 3
+    digest = _build_paper_context_digest(bundle, DeterministicAuditFindings())
+    assert "Header row index: 3 (pass header=3 to pd.read_excel)" in digest
+
+
+def test_merge_cross_paper_conflicts_deduplicates_per_paper_pair():
+    from paper_auditor.pipeline.auditor import merge_cross_paper_conflicts
+    from paper_auditor.schemas import ConflictItem
+
+    det = [
+        ConflictItem(topic="h1", paper_a="P1", paper_b="P2", description="heuristic 1"),
+        ConflictItem(topic="h2", paper_a="P2", paper_b="P1", description="heuristic 2 dup"),
+        ConflictItem(topic="h3", paper_a="P3", paper_b="P4", description="uncovered pair"),
+    ]
+    llm = [
+        ConflictItem(topic="clean", paper_a="P1", paper_b="P2", description="verified synthesis"),
+        ConflictItem(topic="self", paper_a="P1", paper_b="P1", description="must be dropped"),
+    ]
+    merged = merge_cross_paper_conflicts(det, llm)
+    assert [c.topic for c in merged] == ["clean", "h3"]
+
+
+

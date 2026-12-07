@@ -281,15 +281,17 @@ def test_line_break_hyphens_do_not_relax_numbers_or_words(hyphen_bundle, quote: 
 def test_line_break_hyphen_inside_ligature_with_lost_glyph(tmp_path: Path):
     folder = tmp_path / "col" / "P1"
     folder.mkdir(parents=True)
-    _pdf(folder / "paper.pdf", "Results\nThe ef-\nfect was strong for the classi?cation task.")
+    _pdf(folder / "paper.pdf",
+         "Results\nThe ef-\nfect on shelf-\nlife was strong for the classi?cation of A12F-\nFI34 lots.")
     col = load_collection(tmp_path / "col")
     bundle = col.papers[0]
 
     def ok(quote: str) -> bool:
         return verify_citation(_c(file="paper.pdf", page=1, location="p1", quote=quote), bundle, collection=col) is not None
 
-    assert ok("The effect was strong for the classification task")
-    assert not ok("The effect was weak for the classification task")
+    assert ok("The effect on shelf-life was strong for the classification of A12F-FI34 lots")
+    assert not ok("The effect on shelf-life was weak for the classification of A12F-FI34 lots")
+    assert not ok("The effect on shelf-life was strong for the classification of A1234 lots")
 
 
 def test_small_excel_sheet_rows_beyond_sample_are_quotable(tmp_path: Path):

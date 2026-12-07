@@ -39,7 +39,9 @@ _PUNCT_MAP = str.maketrans(
 _ELLIPSIS_RE = re.compile(r"\s*(?:\.\.\.|\u2026|\[\.\.\.\])\s*")
 MIN_QUOTE_ALNUM = 4
 _LOST_GLYPH_RE = re.compile(r"(?<=[a-z])[?\ufffd](?=[a-z])")
-_LIGATURE_RE = re.compile(r"ffi|ffl|ff|fi|fl")
+_LIGATURES = ("ffi", "ffl", "ff", "fi", "fl")
+# Ligatures live in words: never strip "ff"/"fi" touching a digit ("A12FFI34").
+_LIGATURE_RE = re.compile(rf"(?<![0-9])(?:{'|'.join(_LIGATURES)})(?![0-9])")
 
 
 # Placeholder for a line-break hyphen between words: "downregu-\nlated" (split word) and
@@ -47,9 +49,18 @@ _LIGATURE_RE = re.compile(r"ffi|ffl|ff|fi|fl")
 _HYPHEN_BREAK = "\x00"
 
 
-# Ligatures whose letters a line-break hyphen split ("ef-\nfect").
-_BROKEN_LIGATURE_RE = re.compile(
-    "|".join(f"{_HYPHEN_BREAK}?".join(lig) for lig in _LIGATURE_RE.pattern.split("|"))
+
+def _split_variants(lig: str) -> list[str]:
+    """Ligature letters with a line-break hyphen in at least one gap ("f\x00f", "f\x00fi", ...)."""
+    out = [lig[0]]
+    for ch in lig[1:]:
+        out = [v + sep + ch for v in out for sep in ("", _HYPHEN_BREAK)]
+    return [v for v in out if _HYPHEN_BREAK in v]
+
+
+# Optional skip of a ligature a line-break hyphen split ("ef-\nfect"), when glyph loss forces stripping.
+_BROKEN_LIGATURE_SKIP = (
+    rf"(?:(?<![0-9])(?:{'|'.join(v for lig in _LIGATURES for v in _split_variants(lig))})(?![0-9]))?"
 )
 
 
@@ -103,7 +114,7 @@ def _hyphen_break_pattern(ch: str) -> str:
     return re.escape(ch) + f"{_HYPHEN_BREAK}?"
 
 
-def _segment_found(seg_tokens: str, padded_target: str, start: int) -> int:
+def _segment_found(seg_tokens: str, padded_target: str, start: int, skip: str = "") -> int:
     """End offset of the segment matched on whole-token boundaries, or -1 if absent."""
     if not seg_tokens:
         return start
@@ -111,8 +122,8 @@ def _segment_found(seg_tokens: str, padded_target: str, start: int) -> int:
         idx = padded_target.find(f" {seg_tokens} ", start)
         return -1 if idx < 0 else idx + len(seg_tokens) + 1
     # Each line-break hyphen may be skipped (split word) or read as a token break (compound word).
-    body = "".join(_hyphen_break_pattern(ch) for ch in seg_tokens)
-    m = re.compile(f" {body} ").search(padded_target, start)
+    body = "".join(_hyphen_break_pattern(ch) + skip for ch in seg_tokens)
+    m = re.compile(f" {skip}{body} ").search(padded_target, start)
     return -1 if m is None else m.end() - 1
 
 
@@ -132,8 +143,10 @@ def _quote_matches_text(quote: str, target_text: str) -> bool:
         return True
     if _LOST_GLYPH_RE.search(t_canon):
         # Ligature glyphs the PDF font could not map (e.g. "classi?cation" for "classification").
-        lossy_t = _BROKEN_LIGATURE_RE.sub("", _tokens(_LOST_GLYPH_RE.sub("", t_canon)))
-        return _segments_in_order(q_canon, lossy_t, lambda seg: _LIGATURE_RE.sub("", seg))
+        lossy_t = _LIGATURE_RE.sub("", _tokens(_LOST_GLYPH_RE.sub("", t_canon)))
+        return _segments_in_order(
+            q_canon, lossy_t, lambda seg: _LIGATURE_RE.sub("", seg), skip=_BROKEN_LIGATURE_SKIP
+        )
     return False
 
 
@@ -152,11 +165,11 @@ def _code_quote_matches(quote: str, code: str) -> bool:
     return True
 
 
-def _segments_in_order(q_canon: str, t_tokens: str, transform=lambda seg: seg) -> bool:
+def _segments_in_order(q_canon: str, t_tokens: str, transform=lambda seg: seg, skip: str = "") -> bool:
     padded = f" {t_tokens} "
     pos = 0
     for segment in _ELLIPSIS_RE.split(q_canon):
-        pos = _segment_found(transform(_tokens(segment)), padded, pos)
+        pos = _segment_found(transform(_tokens(segment)), padded, pos, skip)
         if pos < 0:
             return False
     return True

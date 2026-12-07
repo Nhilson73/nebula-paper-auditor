@@ -48,7 +48,7 @@ def _canonical(text: str) -> str:
 
 
 _NUMERIC_MARKS = (
-    (re.compile(r"(?<=\d)[.,](?=\d)"), "d"),
+    (re.compile(r"(?<=\d)[.,]\s*(?=\d)"), "d"),
     (re.compile(r"(?<![0-9a-z])-(?=\.?\d)"), "m"),
     (re.compile(r"<"), "lt"),
     (re.compile(r">"), "gt"),

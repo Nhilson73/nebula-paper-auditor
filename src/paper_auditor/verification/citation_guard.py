@@ -7,8 +7,12 @@ the real indexed files of the supplied collection before entering a ReviewDossie
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 import unicodedata
+
+import pandas as pd
 
 from paper_auditor.ingestion.collection_loader import (
     CollectionBundle,
@@ -37,13 +41,37 @@ _PUNCT_MAP = str.maketrans(
 _ELLIPSIS_RE = re.compile(r"\s*(?:\.\.\.|\u2026|\[\.\.\.\])\s*")
 MIN_QUOTE_ALNUM = 4
 _LOST_GLYPH_RE = re.compile(r"(?<=[a-z])[?\ufffd](?=[a-z])")
-_LIGATURE_RE = re.compile(r"ffi|ffl|ff|fi|fl")
+_LIGATURES = ("ffi", "ffl", "ff", "fi", "fl")
+# Ligatures live in words: never strip "ff"/"fi" touching a digit ("A12FFI34").
+_LIGATURE_RE = re.compile(rf"(?<![0-9])(?:{'|'.join(_LIGATURES)})(?![0-9])")
+
+
+# Placeholder for a line-break hyphen between words: "downregu-\nlated" (split word) and
+# "rank-\nsum" (real compound) look identical, so it matches as joined OR as a token break.
+_HYPHEN_BREAK = "\x00"
+
+
+
+def _split_variants(lig: str) -> list[str]:
+    """Ligature letters with a line-break hyphen in at least one gap ("f\x00f", "f\x00fi", ...)."""
+    out = [lig[0]]
+    for ch in lig[1:]:
+        out = [v + sep + ch for v in out for sep in ("", _HYPHEN_BREAK)]
+    return [v for v in out if _HYPHEN_BREAK in v]
+
+
+# Optional skip of a ligature a line-break hyphen split ("ef-\nfect"), when glyph loss forces stripping.
+_BROKEN_LIGATURE_SKIP = (
+    rf"(?:(?<![0-9])(?:{'|'.join(v for lig in _LIGATURES for v in _split_variants(lig))})(?![0-9]))?"
+)
 
 
 def _canonical(text: str) -> str:
-    """NFKC (ligatures), unified quotes/dashes, joined line-break hyphenation, collapsed spaces."""
-    t = unicodedata.normalize("NFKC", text).translate(_PUNCT_MAP)
-    t = re.sub(r"(\w)-[ \t]*\n[ \t]*(\w)", r"\1\2", t)
+    """NFKC (ligatures), unified quotes/dashes, ambiguous line-break hyphens, collapsed spaces."""
+    t = unicodedata.normalize("NFKC", text).translate(_PUNCT_MAP).replace(_HYPHEN_BREAK, " ")
+    # Between two digits the hyphen is a range ("12-\n15"), never a split number.
+    t = re.sub(r"(?<=\d)-[ \t]*\n[ \t]*(?=\d)", "-", t)
+    t = re.sub(r"(\w)-[ \t]*\n[ \t]*(\w)", rf"\1{_HYPHEN_BREAK}\2", t)
     # A number ending a line ("n = 12.\n2 Methods") is not a decimal split across lines.
     t = re.sub(r"(?<=\d)\.[ \t]*\n", " .\n", t)
     return normalize_text(t)
@@ -64,7 +92,8 @@ def _tokens(text: str) -> str:
     """Space-separated alphanumeric tokens; keeps marks that change a number's meaning (1.25 vs 1, 25; <; -)."""
     for pattern, repl in _NUMERIC_MARKS:
         text = pattern.sub(repl, text)
-    return re.sub(r"[^0-9a-z]+", " ", text).strip()
+    text = re.sub(rf"[^0-9a-z{_HYPHEN_BREAK}]+", " ", text)
+    return re.sub(rf" ?{_HYPHEN_BREAK}+ ?", lambda m: m.group(0) if m.group(0) == _HYPHEN_BREAK else " ", text).strip()
 
 
 def trim_quote(text: str, limit: int) -> str:
@@ -76,15 +105,28 @@ def trim_quote(text: str, limit: int) -> str:
 
 
 def _has_quote(quote: str) -> bool:
-    return len(_tokens(_canonical(quote or "")).replace(" ", "")) >= MIN_QUOTE_ALNUM
+    return len(_tokens(_canonical(quote or "")).replace(" ", "").replace(_HYPHEN_BREAK, "")) >= MIN_QUOTE_ALNUM
 
 
-def _segment_found(seg_tokens: str, padded_target: str, start: int) -> int:
+def _hyphen_break_pattern(ch: str) -> str:
+    if ch == " ":
+        return f"[ {_HYPHEN_BREAK}]"
+    if ch == _HYPHEN_BREAK:
+        return f"[ {_HYPHEN_BREAK}]?"
+    return re.escape(ch) + f"{_HYPHEN_BREAK}?"
+
+
+def _segment_found(seg_tokens: str, padded_target: str, start: int, skip: str = "") -> int:
     """End offset of the segment matched on whole-token boundaries, or -1 if absent."""
     if not seg_tokens:
         return start
-    idx = padded_target.find(f" {seg_tokens} ", start)
-    return -1 if idx < 0 else idx + len(seg_tokens) + 1
+    if _HYPHEN_BREAK not in padded_target and _HYPHEN_BREAK not in seg_tokens:
+        idx = padded_target.find(f" {seg_tokens} ", start)
+        return -1 if idx < 0 else idx + len(seg_tokens) + 1
+    # Each line-break hyphen may be skipped (split word) or read as a token break (compound word).
+    body = "".join(_hyphen_break_pattern(ch) + skip for ch in seg_tokens)
+    m = re.compile(f" {skip}{body} ").search(padded_target, start)
+    return -1 if m is None else m.end() - 1
 
 
 def _quote_matches_text(quote: str, target_text: str) -> bool:
@@ -98,13 +140,15 @@ def _quote_matches_text(quote: str, target_text: str) -> bool:
     if not _tokens(q_canon):
         return False
     if not _has_quote(quote):
-        return f" {_tokens(q_canon)} " in f" {_tokens(t_canon)} "
+        return _segment_found(_tokens(q_canon), f" {_tokens(t_canon)} ", 0) >= 0
     if _segments_in_order(q_canon, _tokens(t_canon)):
         return True
     if _LOST_GLYPH_RE.search(t_canon):
         # Ligature glyphs the PDF font could not map (e.g. "classi?cation" for "classification").
         lossy_t = _LIGATURE_RE.sub("", _tokens(_LOST_GLYPH_RE.sub("", t_canon)))
-        return _segments_in_order(q_canon, lossy_t, lambda seg: _LIGATURE_RE.sub("", seg))
+        return _segments_in_order(
+            q_canon, lossy_t, lambda seg: _LIGATURE_RE.sub("", seg), skip=_BROKEN_LIGATURE_SKIP
+        )
     return False
 
 
@@ -123,11 +167,11 @@ def _code_quote_matches(quote: str, code: str) -> bool:
     return True
 
 
-def _segments_in_order(q_canon: str, t_tokens: str, transform=lambda seg: seg) -> bool:
+def _segments_in_order(q_canon: str, t_tokens: str, transform=lambda seg: seg, skip: str = "") -> bool:
     padded = f" {t_tokens} "
     pos = 0
     for segment in _ELLIPSIS_RE.split(q_canon):
-        pos = _segment_found(transform(_tokens(segment)), padded, pos)
+        pos = _segment_found(transform(_tokens(segment)), padded, pos, skip)
         if pos < 0:
             return False
     return True
@@ -148,16 +192,44 @@ def _table_search_text(sheets: list) -> str:
 
 
 RAW_TABLE_MAX_BYTES = 256 * 1024
+RAW_SHEET_MAX_ROWS = 200
 
 
-def _raw_table_text(bundle: PaperBundle, rel_path: str) -> str:
-    """Full text of a small delimited file, so rows beyond the indexed sample stay quotable."""
+def _cell_text(value) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _raw_table_rows(bundle: PaperBundle, rel_path: str, sheet_name: str = "") -> list[str]:
+    """Rows of a small CSV/TSV or Excel sheet, so rows beyond the indexed sample stay quotable."""
     path = bundle.folder / rel_path
-    if path.suffix.lower() not in (".csv", ".tsv") or not path.is_file():
-        return ""
+    ext = path.suffix.lower()
+    if ext not in (".csv", ".tsv", ".xlsx", ".xls") or not path.is_file():
+        return []
     if path.stat().st_size > RAW_TABLE_MAX_BYTES:
-        return ""
-    return path.read_text(encoding="utf-8", errors="replace")
+        return []
+    if ext in (".csv", ".tsv"):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        # csv.reader keeps quoted multi-line cells inside their row; sniff the delimiter like the loader does.
+        delimiter = "\t" if ext == ".tsv" else ","
+        try:
+            delimiter = csv.Sniffer().sniff(text[:8192], delimiters=",;\t|").delimiter
+        except csv.Error:
+            pass
+        return [",".join(row) for row in csv.reader(io.StringIO(text), delimiter=delimiter)]
+    try:
+        raw = pd.read_excel(
+            path, sheet_name=sheet_name, header=None, nrows=RAW_SHEET_MAX_ROWS + 1, engine="calamine",
+            keep_default_na=False,
+        )
+    except Exception:  # noqa: BLE001
+        return []
+    if len(raw) > RAW_SHEET_MAX_ROWS:
+        return []
+    return [
+        ",".join(_cell_text(v) for v in row if not pd.isna(v) and v != "") for row in raw.itertuples(index=False)
+    ]
 
 
 def _resolve_file_path(bundle: PaperBundle, cited_file: str) -> str | None:
@@ -270,10 +342,13 @@ def verify_citation(
             sheet_obj = matching_sheets[0]
         quote_ok = False
         if citation.quote:
-            # Indexed profile first, then the raw text of small CSV/TSV files.
+            # Indexed profile first, then the raw text of small CSV/TSV files and Excel sheets.
             if not _quote_matches_text(
                 citation.quote, _table_search_text([sheet_obj])
-            ) and not _quote_matches_text(citation.quote, _raw_table_text(target_bundle, resolved_file)):
+            ) and not any(
+                _quote_matches_text(citation.quote, row)
+                for row in _raw_table_rows(target_bundle, resolved_file, sheet_obj.sheet_name)
+            ):
                 return None
             quote_ok = True
         descriptor = f"Sheet '{sheet_obj.sheet_name}' ({sheet_obj.rows} rows x {sheet_obj.cols} cols)"

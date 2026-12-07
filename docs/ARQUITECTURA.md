@@ -27,7 +27,7 @@ Heredados de la Capa 1 universal de **Nebula Origin Intelligence™**:
 
 1. **Sin cita literal verificada, no pasa el filtro (`CitationGuard`):**
    - Cada `Citation` (`paper_id`, `file`, `page`/`sheet`/`line`, `quote`) se valida de forma determinista contra el índice local en [`citation_guard.py`](../src/paper_auditor/verification/citation_guard.py).
-   - La frase citada debe aparecer **literal y en el mismo orden** en el archivo. Solo se toleran mayúsculas, espacios, ligaduras (`ﬁ`), comillas/guiones tipográficos, cortes de palabra con guion al final de línea y elipsis `...` entre fragmentos literales. Una cita con números cambiados o con texto inventado al final se elimina.
+   - La frase citada debe aparecer **literal y en el mismo orden** en el archivo. Solo se toleran mayúsculas, espacios, ligaduras (`ﬁ`), comillas/guiones tipográficos, guiones al final de línea (se aceptan unida, `downregu-` + `lated` → `downregulated`, o compuesta, `rank-` + `sum` → `rank-sum`; entre dos números el guion es un rango, `12-` + `15` → `12-15`) y elipsis `...` entre fragmentos literales. Una cita con números cambiados o con texto inventado al final se elimina.
    - En tablas, la frase se busca en encabezados, filas de muestra, resúmenes e IDs indexados. En código, el rango `line_start`–`line_end` debe existir completo.
    - Si el número de página está corrido, se reubica automáticamente a la página real verificada. Si el archivo o la frase no existen, la cita se elimina y se registra en `stripped_unverified_citations`.
    - Si una afirmación marcada como `Supported` o `Partially supported` queda sin citas verificadas, el sistema la degrada obligatoriamente a **`Cannot be assessed`**.

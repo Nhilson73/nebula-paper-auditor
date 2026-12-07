@@ -213,7 +213,7 @@ def test_csv_row_quotes_beyond_sample_are_verified(cite_bundle, quote: str):
     assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is not None
 
 
-@pytest.mark.parametrize("quote", ["S8,9", "S11,11", "S8,8.5"])
+@pytest.mark.parametrize("quote", ["S8,9", "S11,11", "S8,8.5", "8 S9", "S7,7 S8"])
 def test_csv_row_quotes_with_wrong_values_are_stripped(cite_bundle, quote: str):
     col, bundle = cite_bundle
     assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is None
@@ -234,6 +234,134 @@ def test_csv_row_quotes_reported_by_antigravity(tmp_path: Path):
 
     assert ok("t3.csv", "E7,0.57,167,0.17,187,0.17,2000") and ok("t2.csv", "0.534, 0.581, 0.047, 0.01")
     assert not ok("t3.csv", "E7,0.57,167,0.17,187,0.17,200") and not ok("t2.csv", "0.534, 0.58, 0.047, 0.01")
+
+
+@pytest.fixture()
+def hyphen_bundle(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(
+        folder / "paper.pdf",
+        "Results\nTarget genes were downregu-\nlated in tumours. We designed a 61-\namplicon panel and "
+        "genes were downregu-\nlated after therapy (Wilcoxon rank-\nsum test, n = 12-\n15 per arm).",
+    )
+    col = load_collection(tmp_path / "col")
+    return col, col.papers[0]
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "Target genes were downregulated in tumours",
+        "We designed a 61-amplicon panel",
+        "downregulated after therapy (Wilcoxon rank-sum test",
+        "Wilcoxon rank-sum test, n = 12-15 per arm",
+    ],
+)
+def test_line_break_hyphens_match_split_and_compound_words(hyphen_bundle, quote: str):
+    col, bundle = hyphen_bundle
+    assert verify_citation(_c(file="paper.pdf", page=1, location="p1", quote=quote), bundle, collection=col)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "We designed a 62-amplicon panel",
+        "We designed a 6-amplicon panel",
+        "Wilcoxon rank-sum test, n = 1215 per arm",
+        "Wilcoxon rank-sum test, n = 12-16 per arm",
+        "Target genes were upregulated in tumours",
+    ],
+)
+def test_line_break_hyphens_do_not_relax_numbers_or_words(hyphen_bundle, quote: str):
+    col, bundle = hyphen_bundle
+    assert verify_citation(_c(file="paper.pdf", page=1, location="p1", quote=quote), bundle, collection=col) is None
+
+
+def test_line_break_hyphen_inside_ligature_with_lost_glyph(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf",
+         "Results\nThe ef-\nfect on shelf-\nlife was strong for the classi?cation of A12F-\nFI34 lots.")
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        return verify_citation(_c(file="paper.pdf", page=1, location="p1", quote=quote), bundle, collection=col) is not None
+
+    assert ok("The effect on shelf-life was strong for the classification of A12F-FI34 lots")
+    assert not ok("The effect on shelf-life was weak for the classification of A12F-FI34 lots")
+    assert not ok("The effect on shelf-life was strong for the classification of A1234 lots")
+
+
+def test_small_excel_sheet_rows_beyond_sample_are_quotable(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    pd.DataFrame({"sample": [f"S{i}" for i in range(12)], "dose": [i * 5 for i in range(12)],
+                  "auc": [round(0.5 + i / 100, 2) for i in range(12)]}).to_excel(
+        folder / "t.xlsx", sheet_name="Table S2", index=False)
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        cit = _c(file="t.xlsx", sheet="Table S2", location="row", quote=quote)
+        return verify_citation(cit, bundle, collection=col) is not None
+
+    assert ok("S9 45 0.59") and ok("S11, 55, 0.61")
+    assert not ok("S9 45 0.6") and not ok("S9 4 0.59") and not ok("S12 60 0.62")
+    assert not ok("0.59 S10 50") and not ok("S9 45 0.59 S10")
+
+
+def test_raw_table_rows_keep_multiline_cells(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    df = pd.DataFrame({"sample": [f"S{i}" for i in range(10)], "note": [f"batch {i}\nrepeat {i}" for i in range(10)]})
+    df.to_csv(folder / "t.csv", index=False)
+    df.to_excel(folder / "t.xlsx", sheet_name="T", index=False)
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(file: str, quote: str) -> bool:
+        cit = _c(file=file, sheet="T" if file.endswith("xlsx") else None, location="row", quote=quote)
+        return verify_citation(cit, bundle, collection=col) is not None
+
+    for file in ("t.csv", "t.xlsx"):
+        assert ok(file, "S8 batch 8 repeat 8")
+        assert not ok(file, "S8 batch 8 repeat 9") and not ok(file, "repeat 8 S9")
+
+
+def test_semicolon_csv_rows_do_not_merge(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    rows = [f'S{i};"lot {i},";{i * 5}' for i in range(10)]
+    (folder / "t.csv").write_text("sample;lot;dose\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        return verify_citation(_c(file="t.csv", location="row", quote=quote), bundle, collection=col) is not None
+
+    assert ok("S8;lot 8;40")
+    assert not ok("lot 8 40 S9") and not ok("S8 lot 8 40 S9 lot 9")
+
+
+def test_small_excel_sheet_keeps_text_cells_that_look_like_nulls(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    pd.DataFrame({"sample": [f"S{i}" for i in range(10)], "grade": ["NA"] * 10,
+                  "dose": [i * 5 for i in range(10)]}).to_excel(folder / "t.xlsx", sheet_name="T", index=False)
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        return verify_citation(_c(file="t.xlsx", sheet="T", location="row", quote=quote), bundle, collection=col) is not None
+
+    assert ok("S8 NA 40")
+    assert not ok("S8 40")
 
 
 def test_code_quotes_keep_operators(tmp_path: Path):

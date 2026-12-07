@@ -89,7 +89,7 @@ def _build_paper_context_digest(
     bundle: PaperBundle,
     det: DeterministicAuditFindings,
     *,
-    max_pdf_chars: int = 34000,
+    max_pdf_chars: int = 24000,
 ) -> str:
     """Compact structured context of paper text, tables, supplements, code, and deterministic checks."""
     parts = [f"PAPER_ID: {bundle.paper_id}", f"TITLE: {bundle.title}"]
@@ -104,7 +104,7 @@ def _build_paper_context_digest(
     for spdf in bundle.supplement_pdfs[:3]:
         parts.append(
             f"\n=== SUPPLEMENT PDF ({spdf.rel_path}, {spdf.num_pages} pages) ===\n"
-            + spdf.full_text(max_chars=8000)
+            + spdf.full_text(max_chars=4500)
         )
 
     if bundle.tabular_profiles:
@@ -393,7 +393,7 @@ async def audit_single_paper(
         system_prompt=plan_system,
         user_prompt=context_digest,
         schema=ClaimAndCodePlan,
-        max_tokens=4096,
+        max_tokens=12000,
     )
     paper_tokens += usage1.tokens
     paper_cost += usage1.cost_usd
@@ -420,7 +420,7 @@ async def audit_single_paper(
             f"STDOUT:\n{synth_log.stdout[:4000]}\nSTDERR:\n{synth_log.stderr[:1500]}"
         )
 
-    # PASS 2 (Claude Sonnet 4.5): Deep scientific audit, planted-error detection & verdict synthesis
+    # PASS 2 (Claude Sonnet 5): Deep scientific audit, planted-error detection & verdict synthesis
     verify_system = (
         "You are an adversarial scientific peer reviewer for the AI Robotix Hackathon. "
         "Use ONLY the supplied files and sandbox computation outputs. ZERO external web knowledge.\n"
@@ -429,14 +429,15 @@ async def audit_single_paper(
         "2. For every claim in `main_claims`, output an `evidence_check` entry with exact verdict: "
         "'Supported', 'Partially supported', 'Not supported', or 'Cannot be assessed'.\n"
         "3. NEVER fabricate a citation: every Citation MUST specify an exact `paper_id`, `file` from "
-        "SUPPLIED_FILES, `page` (or `sheet` / `line_start`), and verbatim `quote` copied from the text.\n"
+        "SUPPLIED_FILES, `page` (or `sheet` / `line_start`), and concise verbatim `quote` (<=140 chars) copied from the text.\n"
         "4. Flag planted errors: arithmetic mismatches, invalid p-values, code bugs, or discrepancies "
         "between computed sandbox values and paper-reported numbers -> verdict 'Not supported'.\n"
         "5. If data/code needed to verify a claim are missing or could not run, verdict MUST be "
         "'Cannot be assessed' (or 'Partially supported' if only partial evidence exists).\n"
         "6. Keep `documented_problems` (actual errors/bugs/contradictions found) STRICTLY SEPARATE from "
         "`missing_information` (omitted data, code, sample details, or unreported methods).\n"
-        "7. Provide concrete `questions_for_authors` citing exact locations, and a `recommendation` "
+        "7. Keep rationales crisp (2-3 sentences each) so JSON is complete and fast. Provide concrete "
+        "`questions_for_authors` citing exact locations, and a `recommendation` "
         "('Accept', 'Minor revision', 'Major revision', or 'Reject') with confidence ('High', 'Medium', 'Low')."
     )
     verify_user = (
@@ -449,7 +450,7 @@ async def audit_single_paper(
         system_prompt=verify_system,
         user_prompt=verify_user,
         schema=LLMReviewDraft,
-        max_tokens=4500,
+        max_tokens=16000,
     )
     paper_tokens += usage2.tokens
     paper_cost += usage2.cost_usd
@@ -613,8 +614,11 @@ async def audit_collection(
             role="collection",
             system_prompt=(
                 "Synthesize a cross-paper Collection Summary using ONLY the supplied dossiers. "
-                "Identify conflicting findings across papers (with exact verified paper_id, file, page citations) "
-                "and concrete further evidence needed."
+                "In `conflicting_findings`, ONLY list genuine conflicts between TWO DISTINCT papers "
+                "(paper_a != paper_b) with exact verified paper_id, file, page citations. "
+                "If no two distinct papers contradict each other, return `conflicting_findings: []` "
+                "and summarize any within-paper discrepancies inside `overview_notes`. "
+                "Also list concrete `further_evidence_needed`."
             ),
             user_prompt=json.dumps(
                 {
@@ -624,13 +628,15 @@ async def audit_collection(
                 ensure_ascii=False,
             ),
             schema=LLMCollectionReview,
-            max_tokens=2500,
+            max_tokens=8192,
         )
         if coll_res:
             overview_notes = coll_res.overview_notes
             further_evidence = coll_res.further_evidence_needed or further_evidence
-            # Verify every cross-paper conflict citation deterministically!
+            # Verify every cross-paper conflict citation deterministically (and enforce paper_a != paper_b)!
             for cf in coll_res.conflicting_findings:
+                if cf.paper_a.strip() == cf.paper_b.strip():
+                    continue
                 valid_cites: list[Citation] = []
                 for c in cf.citations:
                     target = next((p for p in collection.papers if p.paper_id == c.paper_id), None)

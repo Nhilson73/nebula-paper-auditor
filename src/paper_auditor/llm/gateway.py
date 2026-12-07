@@ -15,25 +15,33 @@ from paper_auditor.config import AuditorSettings
 
 logger = logging.getLogger(__name__)
 litellm.suppress_debug_info = True
+litellm.drop_params = True
 
 Role = Literal["extraction", "codegen", "verification", "collection"]
 T = TypeVar("T", bound=BaseModel)
 
 _ENV_BY_PREFIX = {
-    "gemini": "GEMINI_API_KEY",
-    "anthropic": "ANTHROPIC_API_KEY",
-    "openai": "OPENAI_API_KEY",
+    "gemini": ("NEBULA_GEMINI_KEY", "GEMINI_API_KEY"),
+    "anthropic": ("NEBULA_ANTHROPIC_KEY", "ANTHROPIC_API_KEY"),
+    "openai": ("NEBULA_OPENAI_KEY", "OPENAI_API_KEY"),
 }
 
 
 def _extract_json(raw: str) -> str:
     fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", raw, flags=re.DOTALL)
-    if fenced:
-        return fenced.group(1)
-    start, end = raw.find("{"), raw.rfind("}")
-    if start != -1 and end > start:
-        return raw[start : end + 1]
-    return raw
+    candidate = fenced.group(1) if fenced else raw
+    start = candidate.find("{")
+    if start == -1:
+        return candidate
+    try:
+        decoder = json.JSONDecoder()
+        obj, _end = decoder.raw_decode(candidate, idx=start)
+        return json.dumps(obj, ensure_ascii=False)
+    except json.JSONDecodeError:
+        end = candidate.rfind("}")
+        if end > start:
+            return candidate[start : end + 1]
+        return candidate
 
 
 class CallUsage(BaseModel):
@@ -43,7 +51,7 @@ class CallUsage(BaseModel):
 
 
 class HybridLLMGateway:
-    """Routes fast extraction/codegen to Gemini Flash and deep auditing to Claude Sonnet."""
+    """Routes fast extraction/codegen to Claude Haiku 5.5 / Gemini Flash and deep auditing to Claude Sonnet 5."""
 
     def __init__(self, settings: AuditorSettings):
         self.settings = settings
@@ -51,15 +59,21 @@ class HybridLLMGateway:
         self.total_tokens: int = 0
         self.total_cost_usd: float = 0.0
 
-    def _has_key(self, model: str) -> bool:
+    def _resolve_api_key(self, model: str) -> str | None:
         if self.settings.auditor_mode == "deterministic":
-            return False
+            return None
         prefix = model.split("/", 1)[0] if "/" in model else "openai"
-        env_var = _ENV_BY_PREFIX.get(prefix)
-        if not env_var:
-            return False
-        val = getattr(self.settings, env_var.lower(), None) or os.getenv(env_var)
-        return bool(val)
+        env_vars = _ENV_BY_PREFIX.get(prefix, ())
+        for env_var in env_vars:
+            val = os.getenv(env_var)
+            if val:
+                return val.strip()
+        std_attr = f"{prefix}_api_key"
+        val = getattr(self.settings, std_attr, None)
+        return val.strip() if isinstance(val, str) and val.strip() else None
+
+    def _has_key(self, model: str) -> bool:
+        return bool(self._resolve_api_key(model))
 
     def _candidates(self, role: Role) -> list[str]:
         role_map = {
@@ -84,7 +98,7 @@ class HybridLLMGateway:
         system_prompt: str,
         user_prompt: str,
         schema: type[T],
-        max_tokens: int = 4096,
+        max_tokens: int = 8192,
     ) -> tuple[T | None, CallUsage]:
         """Call the configured LLM for `role` and strictly validate against `schema`.
 
@@ -98,29 +112,51 @@ class HybridLLMGateway:
         full_system = (
             f"{system_prompt}\n\n"
             "CRITICAL OUTPUT FORMAT: Return ONLY a single valid JSON object matching this JSON Schema. "
-            "No prose outside JSON.\n"
+            "No markdown fences, no prose outside JSON.\n"
             f"{schema_str}"
         )
 
         for model in candidates:
             try:
-                resp = await litellm.acompletion(
+                api_key = self._resolve_api_key(model)
+                stream = await litellm.acompletion(
                     model=model,
+                    api_key=api_key,
                     messages=[
                         {"role": "system", "content": full_system},
                         {"role": "user", "content": user_prompt},
                     ],
-                    temperature=0.0,
                     max_tokens=max_tokens,
+                    reasoning_effort="low",
+                    timeout=120,
+                    stream=True,
+                    stream_options={"include_usage": True},
                 )
-                content = resp.choices[0].message.content or ""
-                usage = getattr(resp, "usage", None)
-                tokens = int(
-                    (getattr(usage, "prompt_tokens", 0) or 0)
-                    + (getattr(usage, "completion_tokens", 0) or 0)
-                )
+                chunks: list[str] = []
+                prompt_tokens = 0
+                completion_tokens = 0
+                async for chunk in stream:
+                    choices = getattr(chunk, "choices", None) or []
+                    if choices:
+                        delta = getattr(choices[0], "delta", None)
+                        piece = getattr(delta, "content", None) if delta else None
+                        if piece:
+                            chunks.append(piece)
+                    u = getattr(chunk, "usage", None)
+                    if u:
+                        prompt_tokens = int(getattr(u, "prompt_tokens", 0) or prompt_tokens)
+                        completion_tokens = int(getattr(u, "completion_tokens", 0) or completion_tokens)
+
+                content = "".join(chunks)
+                tokens = prompt_tokens + completion_tokens
                 try:
-                    cost = float(litellm.completion_cost(completion_response=resp) or 0.0)
+                    info = litellm.model_cost.get(model) or litellm.model_cost.get(
+                        model.split("/", 1)[-1]
+                    ) or {}
+                    cost = (
+                        prompt_tokens * float(info.get("input_cost_per_token", 0.0))
+                        + completion_tokens * float(info.get("output_cost_per_token", 0.0))
+                    )
                 except (ValueError, KeyError, TypeError, AttributeError):
                     cost = 0.0
 

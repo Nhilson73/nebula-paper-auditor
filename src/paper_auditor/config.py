@@ -24,12 +24,12 @@ class AuditorSettings(BaseSettings):
     # Rule 6(b) compliance: web search and external retrieval are strictly disabled during judging
     allow_external_retrieval: bool = False
 
-    # Hybrid model routing: fast Gemini Flash for extraction/codegen + Claude Sonnet for deep review
-    extraction_model: str = "gemini/gemini-2.5-flash"
-    codegen_model: str = "gemini/gemini-2.5-flash"
-    verification_model: str = "anthropic/claude-sonnet-4-5"
-    collection_model: str = "anthropic/claude-sonnet-4-5"
-    fallback_models: str = "openai/gpt-4.1-mini,gemini/gemini-2.5-flash"
+    # Hybrid model routing: ultra-fast Haiku 5.5 ($0.10/1M) for extraction/codegen + Sonnet 5 for deep review
+    extraction_model: str = "anthropic/claude-haiku-5-5"
+    codegen_model: str = "anthropic/claude-haiku-5-5"
+    verification_model: str = "anthropic/claude-sonnet-5"
+    collection_model: str = "anthropic/claude-sonnet-5"
+    fallback_models: str = "anthropic/claude-sonnet-4-6,gemini/gemini-3.5-flash-lite"
 
     # Optional API keys (gracefully degrades to deterministic $0 mode if omitted)
     gemini_api_key: str | None = None
@@ -37,7 +37,7 @@ class AuditorSettings(BaseSettings):
     openai_api_key: str | None = None
 
     # Speed, safety & budget bounds
-    max_concurrency: int = Field(default=4, ge=1, le=16)
+    max_concurrency: int = Field(default=3, ge=1, le=16)
     code_timeout_seconds: int = Field(default=30, ge=5, le=120)
     max_pdf_pages: int = Field(default=60, ge=1, le=250)
     max_claims_per_paper: int = Field(default=12, ge=1, le=30)

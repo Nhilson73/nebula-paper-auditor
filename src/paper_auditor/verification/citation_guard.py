@@ -44,11 +44,13 @@ def _canonical(text: str) -> str:
     """NFKC (ligatures), unified quotes/dashes, joined line-break hyphenation, collapsed spaces."""
     t = unicodedata.normalize("NFKC", text).translate(_PUNCT_MAP)
     t = re.sub(r"(\w)-[ \t]*\n[ \t]*(\w)", r"\1\2", t)
+    # A number ending a line ("n = 12.\n2 Methods") is not a decimal split across lines.
+    t = re.sub(r"(?<=\d)\.[ \t]*\n", " .\n", t)
     return normalize_text(t)
 
 
 _NUMERIC_MARKS = (
-    (re.compile(r"(?<=\d)\.\s?(?=\d)"), "d"),
+    (re.compile(r"(?<=\d)\. ?(?=\d)"), "d"),
     (re.compile(r"(?<![0-9a-z])-(?=\.?\d)"), "m"),
     (re.compile(r"<"), " lt "),
     (re.compile(r">"), " gt "),
@@ -104,6 +106,21 @@ def _quote_matches_text(quote: str, target_text: str) -> bool:
         lossy_t = _LIGATURE_RE.sub("", _tokens(_LOST_GLYPH_RE.sub("", t_canon)))
         return _segments_in_order(q_canon, lossy_t, lambda seg: _LIGATURE_RE.sub("", seg))
     return False
+
+
+def _code_quote_matches(quote: str, code: str) -> bool:
+    """Code is quoted exactly (operators and punctuation included); only whitespace runs are collapsed."""
+    pos = 0
+    flat = " ".join(code.split())
+    segments = [" ".join(seg.split()) for seg in _ELLIPSIS_RE.split(quote or "")]
+    if not any(segments):
+        return False
+    for seg in segments:
+        idx = flat.find(seg, pos)
+        if idx < 0:
+            return False
+        pos = idx + len(seg)
+    return True
 
 
 def _segments_in_order(q_canon: str, t_tokens: str, transform=lambda seg: seg) -> bool:
@@ -282,12 +299,12 @@ def verify_citation(
             return None
         if start is not None and end is not None:
             snippet = "\n".join(code_obj.lines[start - 1 : end])
-            if citation.quote and not _quote_matches_text(citation.quote, snippet):
+            if citation.quote and not _code_quote_matches(citation.quote, snippet):
                 return None
             loc = f"Lines {start}-{end}" if end != start else f"Line {start}"
         else:
             full_code = "\n".join(code_obj.lines)
-            if citation.quote and not _quote_matches_text(citation.quote, full_code):
+            if citation.quote and not _code_quote_matches(citation.quote, full_code):
                 return None
             loc = citation.location or f"1-{n_lines} lines"
         return citation.model_copy(

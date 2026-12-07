@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import inspect
 import os
 import re
 import shutil
@@ -13,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from paper_auditor.ingestion import tables
 from paper_auditor.ingestion.collection_loader import PaperBundle
 from paper_auditor.schemas import Citation, ExecutedScriptLog
 
@@ -381,6 +383,10 @@ _PVAL_RE = re.compile(r"\b[pP]\s*(?:=|<|>|<=|>=)\s*(-?\d+(?:\.\d+)?)")
 _AUC_RE = re.compile(r"\b(?:AUC|AUROC|C[- ]statistic)\s*(?:of|=|:)?\s*(\d+(?:\.\d+)?)\b", re.IGNORECASE)
 
 
+# Inlined so the exported script reproduces ingestion's header detection without the auditor installed.
+_TABLES_SOURCE = inspect.getsource(tables).replace("from __future__ import annotations\n", "")
+
+
 def build_deterministic_data_script(bundle: PaperBundle) -> str:
     """Build a standalone reproducible Python script recomputing core stats on every supplied table."""
     lines = [
@@ -389,6 +395,7 @@ def build_deterministic_data_script(bundle: PaperBundle) -> str:
         "import json",
         "import pandas as pd",
         "",
+        _TABLES_SOURCE,
         "report = {}",
     ]
     seen_files: list[str] = []
@@ -414,7 +421,6 @@ def build_deterministic_data_script(bundle: PaperBundle) -> str:
             lines.append("    try:\n        xl = pd.ExcelFile(p, engine='calamine')\n    except Exception:\n        xl = pd.ExcelFile(p)")
             lines.append("    sheets_info = {}")
             lines.append("    for sh in xl.sheet_names[:15]:")
-            lines.append("        from paper_auditor.ingestion.tables import promote_header_row")
             lines.append(
                 "        raw = pd.read_excel(xl, sheet_name=sh, header=None, nrows=50016)\n"
                 "        df = promote_header_row(raw).head(50000)"

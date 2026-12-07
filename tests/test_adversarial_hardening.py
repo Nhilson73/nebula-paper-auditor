@@ -152,7 +152,7 @@ def cite_bundle(tmp_path: Path):
         "Abstract\nWe found that patients with type 2 dia-\nbetes had a significantly higher incidence of "
         "retinopathy (41/120, 34.2%) compared with controls.\nThe classi\ufb01cation model achieved an AUC of 0.81.",
         "Results\nMortality was reduced by 12% in the treatment arm (HR 0.88, 95% CI 0.79-0.98).",
-        "Discussion\nIn the registry, the response rate was 1. 25% overall.",
+        "Discussion\nIn the registry, the response rate was 1. 25% overall. Daily counts were 1, 25 and 30.",
     )
     pd.DataFrame({"id": [f"S{i}" for i in range(10)], "x": range(10)}).to_csv(p / "data" / "d.csv", index=False)
     (p / "data" / "run.py").write_text("import pandas as pd\ndf = pd.read_csv('data/d.csv')\nprint(df['x'].mean())\n")
@@ -173,6 +173,7 @@ def _c(**kw) -> Citation:
         _c(file="paper.pdf", page=1, location="p1", quote="We found that patients ... compared with controls"),
         _c(file="paper.pdf", page=2, location="p2", quote="HR 0.88, 95% CI 0.79\u20130.98"),
         _c(file="paper.pdf", page=3, location="p3", quote="the response rate was 1.25% overall"),
+        _c(file="paper.pdf", page=3, location="p3", quote="Daily counts were 1, 25 and 30"),
         _c(file="data/d.csv", location="col", quote="S3"),
         _c(file="data/run.py", line_start=2, line_end=3, location="L2-3", quote="pd.read_csv('data/d.csv')"),
     ],
@@ -194,6 +195,8 @@ def test_citation_guard_keeps_real_quotes(cite_bundle, citation: Citation):
         _c(file="paper.pdf", page=2, location="p2", quote="AUC"),
         _c(file="paper.pdf", page=2, location="p2", quote="Mortality was reduced by 1.2% in the treatment arm"),
         _c(file="paper.pdf", page=2, location="p2", quote="(HR 0.88, 95% CI -0.79-0.98)"),
+        _c(file="paper.pdf", page=3, location="p3", quote="Daily counts were 1.25 and 30"),
+        _c(file="paper.pdf", page=2, location="p2", quote="reduced by 1% in the treatment"),
         _c(file="data/d.csv", location="row 3", quote="mean survival 18.4 months"),
         _c(file="data/run.py", line_start=2, line_end=999, location="L2-999"),
         _c(file="data/run.py", line_start=3, line_end=2, location="L3-2"),
@@ -214,6 +217,21 @@ def test_csv_row_quotes_beyond_sample_are_verified(cite_bundle, quote: str):
 def test_csv_row_quotes_with_wrong_values_are_stripped(cite_bundle, quote: str):
     col, bundle = cite_bundle
     assert verify_citation(_c(file="data/d.csv", location="row", quote=quote), bundle, collection=col) is None
+
+
+def test_csv_quotes_must_match_whole_cells(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    (folder / "t.csv").write_text("sample,dose,flag\nP001,5,0\nRX81,40,1\n", encoding="utf-8")
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        return verify_citation(_c(file="t.csv", location="row", quote=quote), bundle, collection=col) is not None
+
+    assert ok("P001,5,0") and ok("RX81, 40") and ok("RX81 40 1")
+    assert not ok("P001 50") and not ok("RX81,4") and not ok("X81,40")
 
 
 def test_table_citation_without_quote_gets_deterministic_location(cite_bundle):
@@ -280,6 +298,11 @@ def test_excel_title_row_with_year_is_not_taken_as_header(tmp_path: Path):
         tmp_path, [["Supplementary Table 1", 2019, None], ["id", "age", "notes"], ["A1", 61, None], ["A2", 70, None]]
     )
     assert prof.columns == ["id", "age", "notes"] and prof.rows == 2 and prof.missing_cells == 2
+
+
+def test_excel_header_with_one_blank_cell_is_kept(tmp_path: Path):
+    _, prof = _excel_profile(tmp_path, [["id", "age", "sex", None], ["A1", 61, "F", 1], ["A2", 70, "M", 0]])
+    assert prof.columns[:3] == ["id", "age", "sex"] and prof.rows == 2
 
 
 def test_reproduction_script_matches_ingested_excel_profile(tmp_path: Path):
@@ -432,3 +455,12 @@ def _audit(col: Path, out: Path):
     import asyncio
 
     return asyncio.run(audit_collection(col, out, settings=AuditorSettings(auditor_mode="deterministic")))
+
+
+def test_trimmed_generated_quotes_still_verify(cite_bundle):
+    from paper_auditor.verification.citation_guard import trim_quote
+
+    _, bundle = cite_bundle
+    sentence = "Mortality was reduced by 12% in the treatment arm (HR 0.88, 95% CI 0.79-0.98)."
+    for limit in range(10, len(sentence)):
+        assert verify_citation(_c(file="paper.pdf", page=2, location="p2", quote=trim_quote(sentence, limit)), bundle)

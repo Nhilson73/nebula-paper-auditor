@@ -332,6 +332,22 @@ def test_raw_table_rows_keep_multiline_cells(tmp_path: Path):
         assert not ok(file, "S8 batch 8 repeat 9") and not ok(file, "repeat 8 S9")
 
 
+def test_semicolon_csv_rows_do_not_merge(tmp_path: Path):
+    folder = tmp_path / "col" / "P1"
+    folder.mkdir(parents=True)
+    _pdf(folder / "paper.pdf", "Abstract\nText.")
+    rows = [f'S{i};"lot {i},";{i * 5}' for i in range(10)]
+    (folder / "t.csv").write_text("sample;lot;dose\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    col = load_collection(tmp_path / "col")
+    bundle = col.papers[0]
+
+    def ok(quote: str) -> bool:
+        return verify_citation(_c(file="t.csv", location="row", quote=quote), bundle, collection=col) is not None
+
+    assert ok("S8;lot 8;40")
+    assert not ok("lot 8 40 S9") and not ok("S8 lot 8 40 S9 lot 9")
+
+
 def test_small_excel_sheet_keeps_text_cells_that_look_like_nulls(tmp_path: Path):
     folder = tmp_path / "col" / "P1"
     folder.mkdir(parents=True)

@@ -211,8 +211,13 @@ def _raw_table_rows(bundle: PaperBundle, rel_path: str, sheet_name: str = "") ->
         return []
     if ext in (".csv", ".tsv"):
         text = path.read_text(encoding="utf-8", errors="replace")
-        # csv.reader keeps quoted multi-line cells inside their row.
-        return [",".join(row) for row in csv.reader(io.StringIO(text), delimiter="\t" if ext == ".tsv" else ",")]
+        # csv.reader keeps quoted multi-line cells inside their row; sniff the delimiter like the loader does.
+        delimiter = "\t" if ext == ".tsv" else ","
+        try:
+            delimiter = csv.Sniffer().sniff(text[:8192], delimiters=",;\t|").delimiter
+        except csv.Error:
+            pass
+        return [",".join(row) for row in csv.reader(io.StringIO(text), delimiter=delimiter)]
     try:
         raw = pd.read_excel(
             path, sheet_name=sheet_name, header=None, nrows=RAW_SHEET_MAX_ROWS + 1, engine="calamine",

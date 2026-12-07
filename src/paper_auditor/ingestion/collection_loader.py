@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 import pymupdf
 
-from paper_auditor.ingestion.tables import promote_header_row
+from paper_auditor.ingestion.tables import promote_header_row_with_index
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +107,7 @@ class TabularSheetProfile:
     sample_rows: list[dict[str, Any]] = field(default_factory=list)
     id_tokens: set[str] = field(default_factory=set)
     missing_cells: int = 0
+    header_row_index: int = 0
 
 
 @dataclass
@@ -225,6 +226,7 @@ def _profile_dataframe(
     *,
     rel_path: str,
     sheet_name: str,
+    header_row_index: int = 0,
 ) -> TabularSheetProfile:
     df = df.copy()
     columns = [str(c).strip() for c in df.columns]
@@ -271,6 +273,7 @@ def _profile_dataframe(
         sample_rows=sample_rows,
         id_tokens=id_tokens,
         missing_cells=int(df.isna().sum().sum()),
+        header_row_index=header_row_index,
     )
 
 
@@ -307,9 +310,17 @@ def parse_tabular_file(path: Path, rel_path: str) -> tuple[list[TabularSheetProf
             for sheet in xl.sheet_names[:20]:
                 try:
                     raw = pd.read_excel(xl, sheet_name=sheet, header=None, nrows=MAX_TABLE_ROWS + 16)
-                    df = _cap_rows(promote_header_row(raw), f"{rel_path} [sheet '{sheet}']", warnings)
+                    promoted, header_idx = promote_header_row_with_index(raw)
+                    df = _cap_rows(promoted, f"{rel_path} [sheet '{sheet}']", warnings)
                     if not df.empty:
-                        profiles.append(_profile_dataframe(df, rel_path=rel_path, sheet_name=str(sheet)))
+                        profiles.append(
+                            _profile_dataframe(
+                                df,
+                                rel_path=rel_path,
+                                sheet_name=str(sheet),
+                                header_row_index=header_idx,
+                            )
+                        )
                 except Exception as exc:  # noqa: BLE001
                     warnings.append(f"Could not parse sheet '{sheet}' in {rel_path}: {exc}")
         elif ext in (".rda", ".rdata", ".rds"):

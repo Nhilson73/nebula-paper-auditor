@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets (Rule 9d: never commit credentials)
+.env
+.env.local
+
+# Competition Data (Rule 4c: NEVER commit or redistribute Kaggle competition data)
+competition_data/
+AI_Robotix_Hackathon_Papers/
+*.zip
+
+# Generated run outputs
+outputs/
+.cache/
+.DS_Store

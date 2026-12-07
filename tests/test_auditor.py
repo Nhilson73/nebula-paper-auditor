@@ -1,0 +1,165 @@
+"""Comprehensive tests verifying planted-error detection, sandbox, zero-fabrication citations, shared data, and CLI."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+import pymupdf
+import pytest
+
+from paper_auditor.cli import main as cli_main
+from paper_auditor.config import AuditorSettings
+from paper_auditor.ingestion.collection_loader import load_collection
+from paper_auditor.pipeline.auditor import audit_collection, enforce_word_limit
+from paper_auditor.schemas import Citation
+from paper_auditor.verification.citation_guard import filter_and_verify_citations
+from paper_auditor.verification.sandbox import check_python_code_safety
+
+
+def _make_pdf(path: Path, title: str, body: str) -> None:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((48, 56), title, fontsize=13)
+    rect = pymupdf.Rect(48, 82, 545, 760)
+    page.insert_textbox(rect, body, fontsize=10)
+    doc.save(path)
+    doc.close()
+
+
+def _create_synthetic_collection(root: Path) -> Path:
+    col = root / "Test_Collection"
+    p1 = col / "01_Paper_Planted_Error"
+    p2 = col / "02_Paper_Shared_Data"
+    (p1 / "data").mkdir(parents=True)
+    (p2 / "data").mkdir(parents=True)
+
+    # Paper 1 has a planted arithmetic error (12/50 reported as 35% instead of 24%) + invalid p-value + supplied script
+    _make_pdf(
+        p1 / "paper.pdf",
+        "Genetic Risk Prediction in Framingham Offspring Cohort",
+        (
+            "Abstract\n"
+            "We evaluated 50 patients in the Framingham Offspring cohort and found 12/50 (35.0%) "
+            "developed diabetes with p = 1.45 and significant AUC = 0.89.\n\n"
+            "Results\n"
+            "Higher genotype score increased risk significantly in 12/50 (35.0%) subjects.\n"
+        ),
+    )
+    df = pd.DataFrame(
+        {
+            "patient_id": [f"FRAM_{i:03d}" for i in range(1, 51)],
+            "score": [i * 0.5 for i in range(1, 51)],
+            "outcome": [1 if i <= 12 else 0 for i in range(1, 51)],
+        }
+    )
+    df.to_excel(p1 / "data" / "cohort.xlsx", index=False)
+    (p1 / "data" / "analyze.py").write_text(
+        "import pandas as pd\ndf = pd.read_excel('data/cohort.xlsx')\n"
+        "print('COMPUTED_RATE', df['outcome'].mean())\n",
+        encoding="utf-8",
+    )
+
+    # Paper 2 shares the EXACT same Framingham Excel file & cohort reference + conflicting finding
+    _make_pdf(
+        p2 / "paper.pdf",
+        "Validation of Genotype Score in Framingham Offspring Cohort",
+        (
+            "Abstract\n"
+            "In the Framingham Offspring cohort (n=50), genotype score did not improve prediction "
+            "and showed no significant risk gain (AUC = 0.52, p = 0.64).\n"
+        ),
+    )
+    df.to_excel(p2 / "data" / "cohort_copy.xlsx", index=False)
+    return col
+
+
+def test_sandbox_blocks_network_and_destructive_code():
+    ok, reason = check_python_code_safety("import requests\nrequests.get('https://evil.test')")
+    assert not ok
+    assert "requests" in reason
+
+    ok2, _ = check_python_code_safety("import pandas as pd\nprint(1 + 1)")
+    assert ok2
+
+
+def test_summary_word_limit_enforced_to_150_words():
+    long_text = " ".join(["science"] * 220)
+    trimmed, count = enforce_word_limit(long_text, max_words=150)
+    assert count <= 150
+    assert trimmed.endswith(".")
+
+
+def test_citation_guard_strips_fabricated_citations_and_keeps_verified(tmp_path: Path):
+    col_dir = _create_synthetic_collection(tmp_path)
+    col = load_collection(col_dir)
+    bundle = col.papers[0]
+
+    good = Citation(
+        paper_id=bundle.paper_id,
+        file="paper.pdf",
+        page=1,
+        location="Page 1, Abstract",
+        quote="12/50 (35.0%)",
+    )
+    fabricated_quote = Citation(
+        paper_id=bundle.paper_id,
+        file="paper.pdf",
+        page=1,
+        location="Page 1, Results",
+        quote="THIS SENTENCE WAS COMPLETELY FABRICATED BY AN LLM",
+    )
+    fabricated_file = Citation(
+        paper_id=bundle.paper_id,
+        file="data/nonexistent_table.csv",
+        location="Line 10",
+        quote="something",
+    )
+    verified, stripped = filter_and_verify_citations(
+        [good, fabricated_quote, fabricated_file], bundle, collection=col
+    )
+    assert len(verified) == 1
+    assert verified[0].verified is True
+    assert stripped == 2
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_audit_catches_planted_errors_shared_data_and_runs_cli(tmp_path: Path):
+    col_dir = _create_synthetic_collection(tmp_path)
+    out_dir = tmp_path / "out"
+
+    settings = AuditorSettings(auditor_mode="deterministic")
+    dossiers, summary, telemetry = await audit_collection(col_dir, out_dir, settings=settings)
+
+    # 100% dossier coverage
+    assert len(dossiers) == 2
+    assert summary.dossiers_completed == 2
+    assert telemetry.external_retrieval_enabled is False
+    assert telemetry.total_citations_stripped == 0
+
+    # Paper 1 must catch planted arithmetic error (12/50 != 35%) AND invalid p = 1.45 AND run analyze.py
+    d1 = next(d for d in dossiers if d.paper_id == "01_Paper_Planted_Error")
+    assert d1.summary_word_count <= 150
+    assert any("24.0%" in prob for prob in d1.reporting_gaps.documented_problems)
+    assert any("p = 1.45" in prob for prob in d1.reporting_gaps.documented_problems)
+    assert any(
+        s.script_name == "data/analyze.py" and s.status == "passed" and "0.24" in s.stdout
+        for s in d1.data_and_code_check.executed_scripts
+    )
+    assert any(ev.verdict == "Not supported" for ev in d1.evidence_check)
+
+    # Collection summary must detect shared data (column/ID overlap & Framingham cohort)
+    assert len(summary.shared_data_studies) >= 1
+    assert (out_dir / "COLLECTION_SUMMARY.md").exists()
+    assert (out_dir / "RUN_TELEMETRY.json").exists()
+    assert (out_dir / "dossiers" / "01_Paper_Planted_Error_dossier.md").exists()
+    assert (out_dir / "dossiers" / "02_Paper_Shared_Data_dossier.md").exists()
+
+
+def test_single_command_cli_runs_cleanly(tmp_path: Path):
+    col_dir = _create_synthetic_collection(tmp_path)
+    cli_out = tmp_path / "cli_out"
+    rc = cli_main(["--collection", str(col_dir), "--output", str(cli_out), "--mode", "deterministic"])
+    assert rc == 0
+    assert (cli_out / "COLLECTION_SUMMARY.md").exists()
+    assert (cli_out / "RUN_TELEMETRY.json").exists()

@@ -99,17 +99,21 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 ## Resultados Reales Medidos sobre la Colección Oficial de 5 Papers (38 archivos, 45.32 MB)
 
-| Modo | Dossiers generados | Scripts en sandbox aprobados | Citas verificadas (eliminadas) | Integridad (`CIR`) | Tiempo total | Tokens | Costo real (USD) |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **83 (0 eliminadas)** | **100.0%** | **174.27 s** | 303,628 | **$0.516** (~$0.10/paper) |
-| **`deterministic`** (100% offline, sin API keys) | **5 / 5** | **5 / 5** | **60 (0 eliminadas)** | **100.0%** | **27.03 s** | 0 | **$0.000** |
+*(Medición posterior al blindaje adversarial de PR #1: `CitationGuard` estricto por tokens completos + guardia PEP 578 `_RUNTIME_GUARD` + 68 pruebas automáticas).*
+
+| Modo | Dossiers generados | Scripts en sandbox aprobados | Citas verificadas (interceptadas por `CitationGuard`) | Integridad pre-filtro (`CIR`) | Citas fabricadas en salida | `EVR` prom. | Tiempo total | Tokens | Costo real (USD) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **81 (15 bloqueadas)** | **84.4%** | **0** | **0.0899** | **169.37 s** | 304,675 | **$0.504** (~$0.10/paper) |
+| **`deterministic`** (100% offline, sin API keys) | **5 / 5** | **5 / 5** | **60 (0 bloqueadas)** | **100.0%** | **0** | **12.0000** | **33.65 s** | 0 | **$0.000** |
+
+*Nota de transparencia:* bajo el `CitationGuard` estricto por tokens completos, el sistema interceptó y eliminó **15 citas parafraseadas o no literales** propuestas por el LLM antes de escribir los dossiers (degradando automáticamente cualquier afirmación sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**.
 
 ### Hallazgos reales que el sistema verificó computacionalmente por sí solo
-- **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata oficial en `supplements/correction.pdf` (Tabla 2 `rs864745` `P = 4.6×10⁻⁵` y error en curvas de Figura 1A), verificó Tabla 3 y Figura 1B, y marcó los datos individuales restringidos de Framingham como `Cannot be assessed`.
-- **`02_Cohen_2018_CancerSEEK` (Science):** Leyó las 11 hojas de `supplementary_tables_S1_to_S11.xlsx`, detectó inconsistencias de nombres de columna entre hojas (`'Tumor type'` vs `'Tumor Type'`) y señaló la falta de código ejecutable del clasificador.
-- **`03_Strittmatter_1993_APOE_Alzheimers` (PNAS):** Recalculó la prueba Z de dos proporciones desde los datos del propio artículo (`0.50 ± 0.06` vs `0.16 ± 0.03`), obteniendo **`Z ≈ 4.85–5.32`** frente al **`Z = 2.44, P = 0.014`** reportado (método de Schellenberg no incluido → veredicto **`Not supported`**), verificó la Tabla 1 exacta y marcó la microscopía cualitativa como `Cannot be assessed`.
-- **`04_Parsons_2008_Glioblastoma` (Science):** Cargó el objeto binario de R `data/ParsonsGBM08.rda` mediante `rdata`, verificó supervivencia `IDH1` (Fig. 2) y Tabla 2, y detectó la discrepancia de muestras `IDH1` en el *Discovery Screen* (**4** mutadas en `GeneAlterGBM` vs **5** reportadas en el texto).
-- **`05_Mathys_2019_Alzheimers_Single_Cell` (Nature):** Procesó las 32 hojas de los 8 archivos Excel (incluidos `supplementary_table_02.xlsx` de 23 MB y el `.xls` antiguo), **reprodujo exactamente los 6 conteos de DEGs up/down de la Fig. 1b** (`Ex: 565/191`, `In: 51/3`, `Ast: 32/37`, `Oli: 71/102`, `Opc: 18/10`, `Mic: 13/22`), y verificó programáticamente que las columnas Y–Z en las 6 hojas mantienen el orden invertido señalado en `supplements/author_correction.pdf` (`['late.pathology.mean', 'early.pathology.mean']`).
+- **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata oficial en `supplements/correction.pdf` (Tabla 2 `rs864745` `P = 4.6×10⁻⁵` y error en curvas de Figura 1A), verificó Tabla 3 y Figura 1B (`CIR 95.0%`, `EVR 0.1407`), señaló el redondeo `4% vs 4.1%` entre Abstract y Resultados, y marcó los datos individuales restringidos de Framingham como `Cannot be assessed`.
+- **`02_Cohen_2018_CancerSEEK` (Science):** Gracias a la detección automática de filas de encabezado en Excel, procesó las 11 hojas de `supplementary_tables_S1_to_S11.xlsx`, **detectó una discrepancia real de conteo en Table S8 (`626` pacientes positivos reportados vs. `628` recalculados en el sandbox → `Not supported`)** y señaló la ausencia del código del clasificador.
+- **`03_Strittmatter_1993_APOE_Alzheimers` (PNAS):** Recalculó la prueba Z de dos proporciones desde los datos del propio artículo (`0.50 ± 0.06` vs `0.16 ± 0.03`), obteniendo **`Z = 5.07`** frente al **`Z = 2.44, P = 0.014`** reportado (método de Schellenberg no incluido → veredicto **`Not supported`**), verificó la Tabla 1 exacta (`0.52` agregado vs `0.50` uno-por-familia) y marcó la microscopía cualitativa como `Cannot be assessed`.
+- **`04_Parsons_2008_Glioblastoma` (Science):** Cargó el objeto binario de R `data/ParsonsGBM08.rda` mediante `rdata`, verificó supervivencia `IDH1` (Fig. 2) y Tabla 2 (`CIR 88.2%`), y detectó discrepancias entre los conteos crudos en `GeneAlterGBM` y los totales resumidos en el texto (`993/147/134` vs `748/82/45` en mutaciones/amplificaciones/deleciones).
+- **`05_Mathys_2019_Alzheimers_Single_Cell` (Nature):** Procesó las 32 hojas de los 8 archivos Excel (incluidos `supplementary_table_02.xlsx` de 23 MB y el `.xls` antiguo, `CIR 90.5%`), verificó metadatos y conteos DEG por tipo celular, y confirmó programáticamente que las columnas Y–Z en las 6 hojas mantienen el orden invertido señalado en `supplements/author_correction.pdf` (`['late.pathology.mean', 'early.pathology.mean']`).
 
 ---
 

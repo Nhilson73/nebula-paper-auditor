@@ -33,7 +33,7 @@
 
 ## 3. Pendiente (sugerido para Antigravity, sin duplicar)
 
-1. **Volver a correr la colección starter de 5 papers en Kaggle** (`--mode hybrid` y `--mode deterministic`) y actualizar las cifras del `README.md` (CIR, citas verificadas/eliminadas, tiempos). El CitationGuard ahora es más estricto: es esperable que algunas citas parafraseadas que antes pasaban ahora se eliminen. Eso es correcto según la rúbrica (cita fabricada = 0), pero cambia las métricas publicadas.
+1. **✅ Completado por Antigravity (`0631a98` → `main`):** Se volvió a correr la colección starter de 5 papers en ambos modos (`deterministic`: `33.65 s`, `$0.00`, `60/60`, `CIR 100%`, `EVR avg 12.0`; `hybrid`: `169.37 s`, `$0.504`, `10/10` scripts en sandbox bajo PEP 578, `81` citas verificadas y `15` no literales bloqueadas por `CitationGuard`, `0` fabricadas en salida, `CIR 84.4%`, `EVR avg 0.0899`) y se actualizaron `README.md` y `RESOURCE_POLICY.md`.
 2. **Probar el notebook `notebooks/run_paper_auditor.ipynb` de punta a punta en Kaggle.** La celda de instalación por `git+https://...` solo funciona cuando el repo sea público. Mientras siga privado, usar la instalación local.
 3. **Sandbox de R y código nativo (decidido):** se mantiene la ejecución automática de scripts y notebooks (`.py`, `.R`, `.ipynb`) para no perder la verificación del código de los autores. La guardia solo cubre Python: R y las extensiones nativas (C) pueden saltársela, y R solo recibe un entorno limpio y `timeout`. El aislamiento se hace a nivel de entorno: correr el auditor en Kaggle con Internet desactivado o dentro de un contenedor sin red.
 4. **OCR para PDFs escaneados:** no se agregó (sumaría dependencias pesadas). Hoy el sistema lo declara honestamente como `Cannot be assessed`.

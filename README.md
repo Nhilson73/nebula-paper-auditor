@@ -3,7 +3,7 @@
 > **Parte del ecosistema abierto de Nebula** · *Democratizamos el acceso a la ciencia verificable para reducir la brecha tecnológica entre lo rural y lo urbano.*  
 > **Creemos que la IA debe servir para la buena vida.**
 >
-> **Nuestra tesis (sin humo):** *"No vendemos resúmenes de IA. Construimos sistemas que ponen a prueba cada afirmación con los datos y el código reales, y muestran dónde está la evidencia exacta."*
+> **Nuestra tesis:** no basta con resumir un artículo con IA. Cada afirmación debe comprobarse contra los datos y el código reales, y el reporte debe mostrar la evidencia exacta, línea por línea.
 
 ---
 
@@ -20,16 +20,16 @@ Casi todas las herramientas de IA sobre artículos científicos hacen lo mismo: 
 5. **Genera un Dossier completo por paper + un Resumen de toda la colección**, incluyendo estudios que comparten datos, hallazgos contradictorios y el puntaje de eficiencia **`EVR`** (*Evidence Value per Resource*).
 
 > **¿No programas o prefieres un manual paso a paso sin tecnicismos?**  
-> Empieza aquí: **[Guía Rápida para Dummies (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)**  
+> Empieza aquí: **[Guía Rápida (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)**  
 > O ejecútalo en 1 clic desde Kaggle / Colab: **[Notebook Reproducible (`notebooks/run_paper_auditor.ipynb`)](./notebooks/run_paper_auditor.ipynb)**
 
 ---
 
-## Por qué existe Nebula (Sin Humo)
+## Por qué existe Nebula
 
 Un centro de investigación con presupuesto millonario tiene equipos enteros para auditar papers, validar tablas y re-ejecutar estadísticas. Un investigador universitario en Latinoamérica, una cooperativa agrícola rural, un hospital regional o un estudiante independiente **no tiene ese equipo**.
 
-El objetivo de **Nebula** es llevar ese mismo nivel de rigor científico y trazabilidad verificable a cualquier persona, **incluso con $0 de presupuesto** (modo `deterministic` 100% local y gratuito) o por **~10 centavos de dólar por paper** (modo `hybrid` con reproducción computacional completa). Sin cajas negras, sin citas inventadas y sin humo.
+El objetivo de **Nebula** es llevar ese mismo nivel de rigor científico y trazabilidad verificable a cualquier persona, **incluso con $0 de presupuesto** (modo `deterministic` 100% local y gratuito) o por **~10 centavos de dólar por paper** (modo `hybrid` con reproducción computacional completa). Las decisiones quedan documentadas y cada cita se verifica de forma literal antes de mostrarla.
 
 ---
 
@@ -91,9 +91,9 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 | Enfoque | Llamadas LLM | Tokens | Citas inventadas | Costo USD | `CIR` | **`EVR`** | Resultado |
 |---|---:|---:|---:|---:|---:|---:|---|
-| **RAG típico (LLM para todo, sin sandbox)** | 25 | 90,000 | 4 | $0.45 | 75.0% | **0.028** | Caro, lento y propenso a alucinar |
-| **Nebula `hybrid` (Haiku 5.5 + Sonnet 5 + Sandbox)** | **2** | 44,205 | **0** | **$0.08** | **100.0%** | **0.145** | **5.2× más eficiente + reproducción real** |
-| **Nebula `deterministic` (100% local, gratis)** | **0** | **0** | **0** | **$0.00** | **100.0%** | **8.000** | **Gratis, auditable y en segundos** |
+| **RAG típico (LLM para todo, sin sandbox)** | 25 | 90,000 | 4 | $0.45 | 75.0% | **0.028** | Más costo, más tokens y citas sin verificar |
+| **Nebula `hybrid` (Haiku 5.5 + Sonnet 5 + Sandbox)** | **2** | 44,205 | **0** | **$0.08** | **100.0%** | **0.145** | **5.2× más evidencia por recurso + reproducción verificada** |
+| **Nebula `deterministic` (100% local, gratis)** | **0** | **0** | **0** | **$0.00** | **100.0%** | **8.000** | **Costo $0.00, auditable y en segundos** |
 
 ---
 
@@ -106,7 +106,7 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 | **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **95 (3 bloqueadas)** | **96.9%** | **0** | **0.1135** | **177.46 s** | 308,191 | **$0.534** (~$0.11/paper) |
 | **`deterministic`** (100% offline, sin API keys) | **5 / 5** | **5 / 5** | **60 (0 bloqueadas)** | **100.0%** | **0** | **12.0000** | **33.65 s** | 0 | **$0.000** |
 
-*Nota de transparencia:* bajo el `CitationGuard` estricto por tokens completos, **3 de los 5 papers alcanzaron `CIR = 100.0%`** (Meigs, Cohen y Mathys) y el guardia interceptó únicamente **3 citas no literales** en toda la colección antes de escribir los dossiers (degradando automáticamente cualquier afirmación sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**.
+*Nota metodológica:* bajo el `CitationGuard` estricto por tokens completos, **3 de los 5 papers alcanzaron `CIR = 100.0%`** (Meigs, Cohen y Mathys) y el guardia interceptó únicamente **3 citas no literales** en toda la colección antes de escribir los dossiers (degradando automáticamente cualquier afirmación sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**.
 
 ### Hallazgos reales que el sistema verificó computacionalmente por sí solo
 - **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata oficial en `supplements/correction.pdf` (Tabla 2 `rs864745` `P = 4.6×10⁻⁵` y error en curvas de Figura 1A), verificó Tabla 3 y Figura 1B (**`CIR 100.0%`**, `EVR 0.1443`), y marcó los datos individuales restringidos de Framingham como no reproducibles sin datos crudos.
@@ -148,7 +148,7 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 ## Documentación del Proyecto (ES-419, No-Code y Técnica)
 
-- **[Guía Rápida para Dummies (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)** — Empieza aquí si no eres programador.
+- **[Guía Rápida (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)** — Empieza aquí si no programas.
 - **[Política de Recursos y Fórmula EVR](./RESOURCE_POLICY.md)** — Cómo maximizamos rigor con el menor costo posible.
 - **[Arquitectura Técnica](./docs/ARQUITECTURA.md)** — Diagrama completo, sandbox seguro e invariantes anti-alucinación.
 - **[Reglas de colaboración entre agentes (AGENTS.md)](./AGENTS.md)** — Quién hace qué (Antigravity integra y valida con Kaggle; Devin desarrolla con datos sintéticos), ramas, credenciales y traspasos.

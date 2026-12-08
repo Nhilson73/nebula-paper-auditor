@@ -33,10 +33,10 @@ EVR  =  ────────────────────────
          1  +  (Tokens / 1,000)  +  Llamadas LLM  +  (Costo USD × 100)
 ```
 
-### Por qué esta fórmula premia la ingeniería honesta
+### Cómo se comporta esta fórmula
 - **Premia la trazabilidad real (`CIR = 1.0`)**: cualquier cita inventada que `CitationGuard` tenga que eliminar penaliza dos veces (baja `CIR` y resta `-0.25 × (1 − CIR)`).
 - **Premia la reproducción en código (`Tasa_Sandbox`)**: ejecutar scripts verificados en el sandbox eleva la calidad de `0.70` hasta `1.00`.
-- **Castiga el desperdicio**: quemar 90,000 tokens en un bucle N+1 de 25 llamadas LLM desploma el `EVR`, mientras que nuestra arquitectura en 2 pasadas (`Haiku 5.5` + `Sonnet 5`) con streaming y contexto acotado mantiene el costo en **~\$0.10/paper**.
+- **Penaliza el exceso de recursos**: consumir 90,000 tokens en un bucle de 25 llamadas LLM reduce el `EVR`; la arquitectura en 2 pasadas (`Haiku 5.5` + `Sonnet 5`) con streaming y contexto acotado mantiene el costo en **~\$0.10/paper**.
 
 ---
 

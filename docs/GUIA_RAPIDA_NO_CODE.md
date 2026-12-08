@@ -1,19 +1,19 @@
-# Guía Rápida para Dummies (Usuarios No-Code y Low-Code)
+# Guía Rápida (Usuarios No-Code y Low-Code)
 
 > **Bienvenido a Nebula Paper Auditor.**  
 > *Democratizamos la ciencia verificable para reducir la brecha tecnológica entre lo rural y lo urbano.*  
 > **Creemos que la IA debe servir para la buena vida.**  
-> No necesitas saber programar para usar esta herramienta ni para entender cada resultado. Aquí está todo explicado en español claro, paso a paso y sin humo.
+> No necesitas saber programar para usar esta herramienta ni para entender cada resultado. Aquí está todo explicado en español claro, paso a paso.
 
 ---
 
-## 1. ¿Para qué sirve esto en la vida real?
+## 1. ¿Para qué sirve esta herramienta en la práctica?
 
-Imagina que trabajas en una finca agrícola, una cooperativa, un hospital regional o una universidad y lees un artículo científico que promete un resultado espectacular:
+Piensa en un caso concreto: trabajas en una finca, una cooperativa, un hospital regional o una universidad, y lees un artículo científico que promete un resultado llamativo:
 > *"Este método mejora en 40% el rendimiento (p < 0.01)."*
 
-Antes de invertir tiempo, dinero o tomar una decisión basada en ese estudio, necesitas responder **4 preguntas muy simples**:
-1. **¿Los números cuadran de verdad?** (Por ejemplo: si dice *"12 de 50 personas (35%)"*, en realidad `12 ÷ 50 = 24%`, ¡no 35%!).
+Antes de invertir tiempo o dinero en ese estudio, conviene responder **4 preguntas**:
+1. **¿Los números son consistentes?** (Por ejemplo: si dice *"12 de 50 personas (35%)"*, en realidad `12 ÷ 50 = 24%`, ¡no 35%!).
 2. **¿Los datos adjuntos respaldan lo que dice el texto?** (Al abrir el Excel o los datos de R, ¿dan los mismos resultados?).
 3. **¿Hay correcciones, erratas o datos faltantes?** (¿El estudio publicó una fe de erratas después? ¿Falta el código para repetir el cálculo?).
 4. **¿La IA no se inventó las citas?** (¿La frase que me muestra existe literalmente en esa página del PDF?).
@@ -29,7 +29,7 @@ No necesitas tarjeta de crédito ni cuentas pagas para empezar.
 ### Opción A: En tu computador (3 comandos)
 Solo necesitas tener instalado **Python 3.11 o superior** (gratis en [python.org](https://www.python.org/downloads/)).
 
-1. **Descarga el proyecto** (botón verde `Code → Download ZIP` en GitHub y descomprímelo).
+1. **Descarga el proyecto** (botón verde `Code → Download ZIP` en GitHub) y descomprímelo.
 2. **Abre una terminal dentro de la carpeta del proyecto** y pega estas 3 líneas (una sola vez para instalar):
    ```bash
    python3 -m venv .venv
@@ -41,7 +41,7 @@ Solo necesitas tener instalado **Python 3.11 o superior** (gratis en [python.org
    ```bash
    python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./resultados --mode deterministic
    ```
-   En pocos segundos tendrás todos tus reportes listos dentro de la carpeta `resultados/`.
+   Al terminar, los reportes quedan dentro de la carpeta `resultados/`.
 
 ### Opción B: Sin instalar nada (1 clic en Kaggle o Google Colab)
 Abre el archivo **[`notebooks/run_paper_auditor.ipynb`](../notebooks/run_paper_auditor.ipynb)** en Kaggle Notebooks o Google Colab y presiona **"Run All"**. Instala todo solo, audita los papers y te muestra los dossiers en pantalla.
@@ -74,7 +74,7 @@ Al terminar, abre `resultados/dossiers/<nombre_del_paper>_dossier.md`. Todos los
    - 🟢 **`Supported` (Respaldado):** Los datos o el cálculo en el sandbox confirman lo que dice el texto.
    - 🟡 **`Partially supported` (Parcialmente respaldado):** Parte de los números se verificó, pero falta código o datos crudos para reproducir el modelo estadístico completo.
    - 🔴 **`Not supported` (No respaldado):** Se encontró un error aritmético, un p-value imposible o una discrepancia clara entre lo recalculado y lo reportado.
-   - ⚪ **`Cannot be assessed` (No evaluable):** Faltan los datos o archivos necesarios para comprobar esa afirmación. **Nebula prefiere decir "no se puede evaluar" antes que inventar.**
+   - ⚪ **`Cannot be assessed` (No evaluable):** Faltan los datos o archivos necesarios para comprobar esa afirmación. En este caso el sistema no estima ni completa la información: la marca como no evaluable.
 4. **Data and Code Check:** Qué tablas y scripts se verificaron, qué falló y qué no se pudo ejecutar.
 5. **Reporting Gaps (Brechas de reporte):** Mantiene **estrictamente separados** los **Problemas Documentados** (errores reales o erratas detectadas) de la **Información Faltante** (archivos o métodos que no se entregaron).
 6. **Questions for the Authors:** Preguntas concretas y accionables que un revisor humano debería hacerle a los autores.
@@ -89,7 +89,7 @@ Al final de la carpeta `resultados/` encontrarás además:
 
 ## 5. ¿Y si quiero activar el modo profundo con IA (`--mode hybrid`)?
 
-Es **100% opcional**. En modo `hybrid`, el sistema además **escribe y ejecuta scripts Python a medida** para recalcular tablas complejas de cada paper y hace una revisión científica profunda (~10 centavos de dólar por paper).
+Este modo es **opcional**. En modo `hybrid`, el sistema además **escribe y ejecuta scripts Python a medida** para recalcular tablas complejas de cada paper y hace una revisión científica profunda (~10 centavos de dólar por paper).
 
 Solo copia `.env.example` a `.env` y pega tu llave de Anthropic (o Gemini):
 ```env
@@ -102,7 +102,7 @@ Luego corre el mismo comando sin `--mode deterministic`:
 ```bash
 python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./resultados
 ```
-Si alguna llave falla o se queda sin saldo, el sistema **nunca se cae**: pasa automáticamente a su respaldo o al modo determinista gratuito `$0.00`.
+Si alguna llave falla o se queda sin saldo, el sistema continúa: pasa automáticamente al modelo de respaldo o al modo determinista sin costo.
 
 ---
 

@@ -293,4 +293,115 @@ def test_merge_cross_paper_conflicts_deduplicates_per_paper_pair():
     assert [c.topic for c in merged] == ["clean", "h3"]
 
 
+def test_pdf_full_text_omits_references_and_resumes_appendix(tmp_path: Path):
+    from paper_auditor.ingestion.collection_loader import PdfDocumentIndex, PdfPageContent
 
+    doc = PdfDocumentIndex(
+        rel_path="paper.pdf",
+        abs_path=tmp_path / "paper.pdf",
+        sha256="abc",
+        title="Test Study",
+        num_pages=6,
+        pages=[
+            PdfPageContent(page=1, section="Abstract", text="Abstract\nKey claim alpha."),
+            PdfPageContent(page=2, section="Methods", text="Methods\nCohort n=120."),
+            PdfPageContent(page=3, section="Results", text="Results\nTable 3 shows p=0.002."),
+            PdfPageContent(page=4, section="Discussion", text="Discussion\nConsistent findings."),
+            PdfPageContent(
+                page=5,
+                section="References",
+                text="References\n1. Smith et al. 2019.\n2. Doe et al. 2020.",
+            ),
+            PdfPageContent(
+                page=6,
+                section="Appendix",
+                text="3. Roe et al. 2021.\nAppendix A\nTable S1 raw accuracy = 94.2%.",
+            ),
+        ],
+    )
+    body = doc.full_text(max_chars=50000, exclude_references=True)
+    assert "Table 3 shows p=0.002." in body
+    assert "[References list omitted" in body
+    assert "Smith et al. 2019" not in body
+    assert "Roe et al. 2021" not in body
+    assert "Appendix A" in body
+    assert "Table S1 raw accuracy = 94.2%." in body
+
+
+def test_pdf_full_text_preserves_head_and_tail_when_over_budget(tmp_path: Path):
+    from paper_auditor.ingestion.collection_loader import PdfDocumentIndex, PdfPageContent
+
+    pages = [
+        PdfPageContent(
+            page=i,
+            section="Results",
+            text=f"PAGE_{i}_START " + ("x" * 2000) + f" PAGE_{i}_END",
+        )
+        for i in range(1, 15)
+    ]
+    doc = PdfDocumentIndex(
+        rel_path="long.pdf",
+        abs_path=tmp_path / "long.pdf",
+        sha256="def",
+        title="Long Paper",
+        num_pages=14,
+        pages=pages,
+    )
+    out = doc.full_text(max_chars=5000, exclude_references=False)
+    assert "PAGE_1_START" in out
+    assert "PAGE_14_END" in out
+    assert "[... middle excerpt omitted due to context budget ...]" in out
+    assert len(out) <= 5050
+
+
+def test_parse_pdf_recovers_real_title_when_metadata_is_journal_code(tmp_path: Path):
+    import pymupdf
+
+    from paper_auditor.ingestion.collection_loader import parse_pdf
+
+    pdf_path = tmp_path / "coded_meta.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 60), "Journal of Food Science 2026", fontsize=9)
+    page.insert_text((72, 100), "Controlled Cocoa Fermentation with Lyophilized Yeast", fontsize=18)
+    page.insert_text((72, 140), "Abstract: Fermentation time decreased from 144 h to 72 h.", fontsize=10)
+    doc.set_metadata({"title": "j.jfns.20261405.19"})
+    doc.save(pdf_path)
+    doc.close()
+
+    parsed = parse_pdf(pdf_path, "coded_meta.pdf")
+    assert parsed.title == "Controlled Cocoa Fermentation with Lyophilized Yeast"
+
+
+def test_context_digest_includes_late_results_beyond_24k_chars(tmp_path: Path):
+    import pymupdf
+
+    from paper_auditor.pipeline.auditor import _build_paper_context_digest
+    from paper_auditor.verification.sandbox import DeterministicAuditFindings
+
+    col = tmp_path / "LongPaper_Col"
+    p1 = col / "01_Long"
+    p1.mkdir(parents=True)
+    pdf_path = p1 / "paper.pdf"
+    doc = pymupdf.open()
+    for i in range(1, 10):
+        pg = doc.new_page()
+        if i < 8:
+            pg.insert_text((40, 50), f"Section {i} Methods\n" + ("Method detail line. " * 200), fontsize=8)
+        elif i == 8:
+            pg.insert_text(
+                (40, 50),
+                "3. Results\nTable 3 verified sensory score = 8.45 (p = 0.0012).\n",
+                fontsize=10,
+            )
+        else:
+            pg.insert_text((40, 50), "References\n1. Author A (2024).\n", fontsize=10)
+    doc.set_metadata({"title": "Long Fermentation Trial"})
+    doc.save(pdf_path)
+    doc.close()
+
+    loaded = load_collection(col)
+    bundle = loaded.papers[0]
+    digest = _build_paper_context_digest(bundle, DeterministicAuditFindings())
+    assert "Table 3 verified sensory score = 8.45 (p = 0.0012)." in digest
+    assert "Author A (2024)" not in digest

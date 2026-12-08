@@ -29,10 +29,35 @@ _GENERIC_PDF_TITLES = {
     "science journals - aaas",
     "brief report",
     "letter",
+    "letters",
     "editorial",
     "report",
     "untitled",
+    "review",
+    "review article",
+    "proc. natl. acad. sci. usa",
+    "the new england journal of medicine",
 }
+
+_MASTHEAD_RE = re.compile(
+    r"^(?:the\s+new\s+engl|proc\.?\s*natl\.?\s*acad|journal\s+of\b|nature\b|science\b|"
+    r"microsoft\s+word\b|doi\s*:|https?://|arxiv\s*:|10\.\d{4,9}/|fermentation\s+\d{4}|"
+    r"vol\.?\s*\d+|pp\.?\s*\d+|issn\b)",
+    flags=re.IGNORECASE,
+)
+
+_REF_HEADER_RE = re.compile(
+    r"^\s*(?:\d+\.?\s+)?(?:references|bibliography|literature\s+cited|works\s+cited)\s*:?\s*$",
+    flags=re.IGNORECASE,
+)
+
+_POST_REF_RESUME_RE = re.compile(
+    r"^\s*(?:\d+\.?\s+)?(?:online\s+methods|methods|materials\s+and\s+methods|"
+    r"extended\s+data\b|appendix\b|supplementary\s+(?:information|material|materials|"
+    r"tables?|figures?|methods|notes?)|supporting\s+information|data\s+availability|"
+    r"code\s+availability)\b",
+    flags=re.IGNORECASE,
+)
 
 _SECTION_HEADERS = (
     "abstract",
@@ -44,6 +69,7 @@ _SECTION_HEADERS = (
     "patients and methods",
     "study design",
     "statistical analysis",
+    "results and discussion",
     "results",
     "discussion",
     "limitations",
@@ -53,6 +79,7 @@ _SECTION_HEADERS = (
     "code availability",
     "references",
     "supplementary",
+    "appendix",
 )
 
 _TABULAR_EXTS = {".csv", ".tsv", ".xlsx", ".xls", ".rda", ".rdata", ".rds"}
@@ -70,6 +97,87 @@ def sha256_file(path: Path) -> str:
 
 def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def _is_suspicious_pdf_title(raw: str) -> bool:
+    """Detect non-title PDF metadata (codes, DOIs, filenames, journal mastheads)."""
+    cleaned = re.sub(r"\s+", " ", raw or "").strip()
+    if len(cleaned) < 8:
+        return True
+    low = cleaned.lower()
+    if low in _GENERIC_PDF_TITLES:
+        return True
+    if _MASTHEAD_RE.match(cleaned):
+        return True
+    if low.endswith((".pdf", ".docx", ".doc", ".tex", ".dvi")):
+        return True
+    # Single token without spaces (e.g., 'j.jfns.20261405.19' or manuscript IDs)
+    if " " not in cleaned:
+        return True
+    # Truncated fragment ending on a dangling preposition/conjunction
+    return bool(
+        re.search(r"\b(?:of|the|in|on|for|and|with|to|by|from|a|an)$", low) and len(cleaned) < 40
+    )
+
+
+def _extract_title_from_first_page(page: pymupdf.Page, text: str) -> str:
+    """Recover the paper title from page 1 using largest-font spans, falling back to text lines."""
+    try:
+        page_dict = page.get_text("dict")
+    except Exception:  # noqa: BLE001
+        page_dict = {}
+
+    scored_lines: list[tuple[float, str]] = []
+    for block in page_dict.get("blocks", []):
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            spans = line.get("spans", [])
+            if not spans:
+                continue
+            line_text = "".join(s.get("text", "") for s in spans).strip()
+            line_text = re.sub(r"\s+", " ", line_text)
+            if len(line_text) < 4:
+                continue
+            max_sz = max(float(s.get("size", 0.0)) for s in spans)
+            scored_lines.append((max_sz, line_text))
+
+    if scored_lines:
+        # Filter out obvious mastheads / single-word badges / numbers before picking top font size
+        eligible = [
+            (sz, txt)
+            for sz, txt in scored_lines
+            if not _MASTHEAD_RE.match(txt)
+            and txt.lower() not in _GENERIC_PDF_TITLES
+            and not re.fullmatch(r"[\d\W]+", txt)
+            and len(txt) >= 8
+        ]
+        if eligible:
+            top_sz = max(sz for sz, _ in eligible)
+            # Collect consecutive lines near the top font size (wrapped multi-line titles)
+            title_parts: list[str] = []
+            started = False
+            for sz, txt in scored_lines:
+                if sz >= top_sz * 0.90 and not _MASTHEAD_RE.match(txt) and txt.lower() not in _GENERIC_PDF_TITLES:
+                    title_parts.append(txt)
+                    started = True
+                    if sum(len(p) for p in title_parts) > 220:
+                        break
+                elif started:
+                    break
+            candidate = re.sub(r"\s+", " ", " ".join(title_parts)).strip()
+            if not _is_suspicious_pdf_title(candidate):
+                return candidate[:240]
+
+    # Fallback to plain text line scan
+    first_lines = [
+        ln.strip()
+        for ln in text.splitlines()
+        if len(ln.strip()) > 15 and not _is_suspicious_pdf_title(ln.strip())
+    ]
+    if first_lines:
+        return first_lines[0][:240]
+    return ""
 
 
 @dataclass
@@ -90,9 +198,57 @@ class PdfDocumentIndex:
     num_pages: int
     pages: list[PdfPageContent] = field(default_factory=list)
 
-    def full_text(self, max_chars: int = 45000) -> str:
-        parts = [f"--- PAGE {p.page} [{p.section}] ---\n{p.text}" for p in self.pages]
+    def full_text(self, max_chars: int = 85000, *, exclude_references: bool = True) -> str:
+        """Return page-annotated text preserving Results/Discussion/Tables within context budget.
+
+        When `exclude_references=True`, bibliography blocks in the back half of multi-page papers
+        are omitted (resuming automatically if Methods/Extended Data/Appendix follow References)
+        so full experimental results and tables fit cleanly inside the LLM context window.
+        """
+        parts: list[str] = []
+        in_refs = False
+        omitted_ref_marker_added = False
+        min_ref_page = max(2, int(len(self.pages) * 0.35))
+
+        for p in self.pages:
+            page_text = p.text
+            if exclude_references and len(self.pages) >= 3 and p.page >= min_ref_page:
+                kept_lines: list[str] = []
+                for line in page_text.splitlines():
+                    stripped = line.strip()
+                    if not in_refs and _REF_HEADER_RE.match(stripped):
+                        in_refs = True
+                        if not omitted_ref_marker_added:
+                            kept_lines.append(
+                                "[References list omitted to preserve full paper body, results & tables]"
+                            )
+                            omitted_ref_marker_added = True
+                        continue
+                    if in_refs and _POST_REF_RESUME_RE.match(stripped) and len(stripped) <= 65:
+                        in_refs = False
+                        kept_lines.append(line)
+                        continue
+                    if not in_refs:
+                        kept_lines.append(line)
+                page_text = "\n".join(kept_lines).strip()
+                if not page_text:
+                    continue
+
+            parts.append(f"--- PAGE {p.page} [{p.section}] ---\n{page_text}")
+
         joined = "\n\n".join(parts)
+        if len(joined) <= max_chars:
+            return joined
+
+        # Preserve both head (75%: Abstract/Methods/Results) and tail (25%: Discussion/Conclusions/Appendix)
+        head_budget = int(max_chars * 0.75)
+        tail_budget = max_chars - head_budget - 80
+        if tail_budget > 500:
+            return (
+                joined[:head_budget].rstrip()
+                + "\n\n[... middle excerpt omitted due to context budget ...]\n\n"
+                + joined[-tail_budget:].lstrip()
+            )
         return joined[:max_chars]
 
 
@@ -159,8 +315,11 @@ class CollectionBundle:
 
 
 def _detect_section(text: str, current: str) -> str:
-    for line in text.splitlines()[:12]:
-        cleaned = re.sub(r"^\d+(\.\d+)*\.?\s*", "", line.strip()).rstrip(":").lower()
+    for line in text.splitlines():
+        raw = line.strip()
+        if not raw or len(raw) > 55:
+            continue
+        cleaned = re.sub(r"^\d+(\.\d+)*\.?\s*", "", raw).rstrip(":").strip().lower()
         if 2 < len(cleaned) <= 38:
             for hdr in _SECTION_HEADERS:
                 if cleaned == hdr or cleaned.startswith(f"{hdr} "):
@@ -173,7 +332,7 @@ def parse_pdf(path: Path, rel_path: str, max_pages: int = 60) -> PdfDocumentInde
     doc = pymupdf.open(path)
     total_pages = len(doc)
     raw_title = (doc.metadata.get("title") or "").strip()
-    title = "" if raw_title.lower() in _GENERIC_PDF_TITLES else raw_title
+    title = "" if _is_suspicious_pdf_title(raw_title) else raw_title
     pages: list[PdfPageContent] = []
     current_section = "Abstract"
 
@@ -182,13 +341,7 @@ def parse_pdf(path: Path, rel_path: str, max_pages: int = 60) -> PdfDocumentInde
         p_num = idx + 1
         text = page.get_text("text") or ""
         if p_num == 1 and not title:
-            first_lines = [
-                ln.strip()
-                for ln in text.splitlines()
-                if len(ln.strip()) > 15 and ln.strip().lower() not in _GENERIC_PDF_TITLES
-            ]
-            if first_lines:
-                title = first_lines[0][:220]
+            title = _extract_title_from_first_page(page, text)
         current_section = _detect_section(text, current_section)
 
         mentions = sorted(

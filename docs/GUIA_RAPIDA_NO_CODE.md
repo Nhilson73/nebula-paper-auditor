@@ -121,7 +121,7 @@ Al final de la carpeta `outputs/` encontrarás además:
 - **`_fetched_resources/`** *(opcional)*: cuando un artículo viene solo en PDF y cita datasets o repositorios públicos, aquí se guardan de forma aislada los archivos descargados (tu carpeta original nunca se modifica).
 - **`RUN_TELEMETRY.json`**: cuánto tardó, cuánto costó (`$0.00` en modo gratuito) y el puntaje de eficiencia **`EVR`**.
 
-> **¿Prefieres ver el Dossier con semáforos y tarjetas visuales en lugar de texto plano?** Abre [`docs/index.html`](./index.html) directamente en tu navegador (o la página de GitHub Pages cuando el repo esté público) y arrastra cualquier archivo `outputs/dossiers/*_dossier.json` o `outputs/RUN_TELEMETRY.json`. Funciona **100% local en tu navegador** sin subir nada a internet.
+> **¿Prefieres ver el Dossier en español, con semáforos y tarjetas visuales en lugar de texto plano?** Abre [`docs/index.html`](./index.html) directamente en tu navegador (o la página de GitHub Pages cuando el repo esté público) y arrastra cualquier archivo `outputs/dossiers/*_dossier.json` o `outputs/RUN_TELEMETRY.json`. Incluye botón **🌐 Español / English**, demo traducida y resumen guiado en español para principiantes, corriendo **100% local en tu navegador** sin subir nada a internet.
 
 ---
 

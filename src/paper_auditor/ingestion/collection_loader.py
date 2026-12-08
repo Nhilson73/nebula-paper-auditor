@@ -42,9 +42,9 @@ _GENERIC_PDF_TITLES = {
 }
 
 _MASTHEAD_RE = re.compile(
-    r"^(?:the\s+new\s+engl|proc\.?\s*natl\.?\s*acad|journal\s+of\b|nature\b|science\b|"
-    r"microsoft\s+word\b|doi\s*:|https?://|arxiv\s*:|10\.\d{4,9}/|fermentation\s+\d{4}|"
-    r"vol\.?\s*\d+|pp\.?\s*\d+|issn\b)",
+    r"^[«»\"'\s]*(?:the\s+new\s+engl|the\s+astrophysical\s+journal|proc\.?\s*natl\.?\s*acad|"
+    r"journal\s+of\b|nature\b|science\b|microsoft\s+word\b|doi\s*:|https?://|arxiv\s*:|"
+    r"10\.\d{4,9}/|fermentation\s+\d{4}|vol\.?\s*\d+|pp\.?\s*\d+|issn\b|provided\s+by\s+the\s+nasa)",
     flags=re.IGNORECASE,
 )
 
@@ -349,8 +349,8 @@ def parse_pdf(
     max_pages: int = 60,
     *,
     enable_ocr: bool = True,
-    max_ocr_pages: int = 25,
-    ocr_dpi: int = 180,
+    max_ocr_pages: int = 15,
+    ocr_dpi: int = 150,
 ) -> PdfDocumentIndex:
     file_hash = sha256_file(path)
     doc = pymupdf.open(path)
@@ -368,9 +368,9 @@ def parse_pdf(
         raw_page_text = page.get_text("text") or ""
         text = _sanitize_pdf_text(raw_page_text)
 
-        # Offline Tesseract OCR fallback ONLY for scanned raster image pages with empty text layer
+        # Offline Tesseract OCR fallback ONLY for scanned/watermarked raster image pages (<80 chars)
         if (
-            len(text.strip()) < 20
+            len(text.strip()) < 80
             and ocr_available
             and ocr_pages_done < max_ocr_pages
             and page.get_images()
@@ -380,7 +380,7 @@ def parse_pdf(
                     tp = page.get_textpage_ocr(dpi=ocr_dpi, full=True)
                     ocr_raw = page.get_text("text", textpage=tp) or ""
                 ocr_text = _sanitize_pdf_text(ocr_raw)
-                if len(ocr_text.strip()) >= 20:
+                if len(ocr_text.strip()) > len(text.strip()) + 20:
                     text = ocr_text
                     ocr_pages_done += 1
             except Exception as exc:  # noqa: BLE001

@@ -479,3 +479,37 @@ def test_parse_pdf_offline_ocr_reads_raster_scanned_image_page(tmp_path: Path):
         combined = with_ocr.full_text()
         assert "170" in combined or "soils" in combined.lower()
         assert "Offline Tesseract OCR" in (_text_layer_warning(with_ocr) or "")
+
+
+def test_parse_pdf_offline_ocr_triggers_on_watermarked_scanned_page(tmp_path: Path):
+    import shutil
+
+    import pymupdf
+
+    from paper_auditor.ingestion.collection_loader import parse_pdf
+
+    if not shutil.which("tesseract"):
+        return
+
+    src = pymupdf.open()
+    spg = src.new_page(width=595, height=400)
+    spg.insert_text(
+        (50, 80),
+        "A MODEL FOR INTERSTELLAR CLOUD CHEMISTRY\nAbstract: Comprehensive library of 1423 reactions for 137 species.",
+        fontsize=14,
+    )
+    img_bytes = spg.get_pixmap(dpi=200).tobytes("png")
+    src.close()
+
+    wm_pdf = tmp_path / "watermarked_scan.pdf"
+    dst = pymupdf.open()
+    dpg = dst.new_page(width=595, height=400)
+    dpg.insert_image(dpg.rect, stream=img_bytes)
+    # 45-char archive watermark (would have defeated a <20-char trigger)
+    dpg.insert_text((20, 385), "Provided by the NASA Astrophysics Data System", fontsize=8)
+    dst.save(wm_pdf)
+    dst.close()
+
+    parsed = parse_pdf(wm_pdf, "watermarked_scan.pdf", enable_ocr=True)
+    assert parsed.ocr_pages == 1
+    assert "1423" in parsed.full_text() or "reactions" in parsed.full_text().lower()

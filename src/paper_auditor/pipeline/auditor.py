@@ -365,7 +365,7 @@ def _build_deterministic_dossier(
             )
             cites = [mc.source_citation]
         else:
-            verdict = "Cannot be assessed" if has_data else "Cannot be assessed"
+            verdict = "Cannot be assessed"
             rationale = (
                 "Source text verified verbatim in the paper; supplied data tables were profiled, "
                 "but full end-to-end statistical reproduction requires executable methods code."
@@ -585,9 +585,9 @@ async def audit_single_paper(
         "When a claim is checked against a table, cite BOTH the PDF sentence and the table file "
         "(quote copied exactly from one row or header of that file).\n"
         "4. Flag planted errors: arithmetic mismatches, invalid p-values, code bugs, or discrepancies "
-        "between computed sandbox values and paper-reported numbers -> verdict 'Not supported'.\n"
+        "between computed sandbox values and paper-reported numbers -> verdict 'Contradicted'.\n"
         "5. If data/code needed to verify a claim are missing or could not run, verdict MUST be "
-        "'Cannot be assessed' (or 'Partially supported' if only partial evidence exists).\n"
+        "'Cannot be assessed' (or 'Cannot be assessed'; explain any partial support in the rationale).\n"
         "6. Keep `documented_problems` (actual errors/bugs/contradictions found) STRICTLY SEPARATE from "
         "`missing_information` (omitted data, code, sample details, or unreported methods).\n"
         "7. Keep rationales crisp (2-3 sentences each) so JSON is complete and fast. Provide concrete "

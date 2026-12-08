@@ -808,8 +808,17 @@ def ingest_fetched_files(
     max_pdf_pages: int = 60,
 ) -> int:
     """Index Rule 5(a)(ii) fetched files under `fetched/...` without mutating `bundle.folder`."""
+    from paper_auditor.ingestion.resource_fetcher import is_rule_5b_blocked_name
+
     root = staging_dir.resolve()
     if not root.exists() or not root.is_dir():
+        return 0
+    if any(rel == "fetched" or rel.startswith("fetched/") for rel in bundle.file_hashes):
+        # `fetched/` is reserved for retrieved files: a supplied folder with that name would be
+        # overwritten in the sandbox copy and its citations checked against the downloaded files.
+        bundle.parse_warnings.append(
+            "Cited resources were not staged: the supplied folder already contains a `fetched/` entry."
+        )
         return 0
 
     bundle.fetched_dir = root
@@ -820,6 +829,7 @@ def ingest_fetched_files(
         if p.is_file()
         and not p.is_symlink()
         and not any(part.startswith((".", "__")) for part in p.relative_to(root).parts)
+        and not is_rule_5b_blocked_name(p.relative_to(root).as_posix())
     )
 
     for fpath in files:

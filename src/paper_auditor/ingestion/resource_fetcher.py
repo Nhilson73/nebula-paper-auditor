@@ -19,6 +19,8 @@ Compliance & security invariants:
 from __future__ import annotations
 
 import gzip
+import hashlib
+import http.client
 import io
 import ipaddress
 import json
@@ -76,13 +78,28 @@ _BLOCKED_HOST_SUBSTRINGS = (
     "news.ycombinator.com",
     "medium.com",
     "substack.com",
+    # Pages that aggregate comments, retraction notices or third-party assessments of papers
+    "pubmed.ncbi.nlm.nih.gov",
+    "europepmc.org",
+    "researchgate.net",
+    "academia.edu",
+    "scite.ai",
+    "publons.com",
+    "retractiondatabase.org",
+    "altmetric.com",
+    "scholar.archive.org",
+    "connectedpapers.com",
+    "facebook.com",
+    "linkedin.com",
+    "youtube.com",
+    "bsky.app",
 )
 
 # Rule 5(b): never fetch external third-party assessments/retractions/commentaries/errata
 _BLOCKED_PATH_RE = re.compile(
     r"(?:retract(?:ion|ed)|errat(?:um|a)|corrigend(?:um|a)|commentary|peer[_-]?review|"
     r"pubpeer|replication[_-]?study|reanalysis|matters[_-]?arising|letter[_-]?to[_-]?editor|"
-    r"author[_-]?response|review[_-]?report)",
+    r"author[_-]?response|review[_-]?report|expression[_-]?of[_-]?concern|comment[_-]?on|reply[_-]?to)",
     flags=re.IGNORECASE,
 )
 
@@ -153,7 +170,7 @@ _FIGSHARE_RE = re.compile(
     flags=re.IGNORECASE,
 )
 _OSF_RE = re.compile(
-    r"https?://(?:www\.)?osf\.io/([A-Za-z0-9]{5})(?:[/?#\s)\],;\"'<>]|$)",
+    r"(?:https?://(?:www\.)?osf\.io/|10\.17605/osf\.io/)([A-Za-z0-9]{5})(?:[/?#\s)\],;.\"'<>]|$)",
     flags=re.IGNORECASE,
 )
 _DRYAD_RE = re.compile(
@@ -175,6 +192,10 @@ class CitedResource:
     cited_page: int
     cited_quote: str
     priority: int = 1
+    # Sentence around the citation: a link presented as an erratum/commentary is never fetched (Rule 5b).
+    cited_context: str = ""
+    # Same resource with a line-break hyphen removed ("Alpha-\nPipeline" may be "AlphaPipeline").
+    alt_identifier: str = ""
 
 
 @dataclass
@@ -220,6 +241,36 @@ def _body_pages_without_references(pdf_idx: PdfDocumentIndex) -> list[tuple[int,
     return out
 
 
+_URL_OR_DOI = r"(?:https?://|\b10\.\d{4,9}/)\S*"
+# A URL/DOI broken at the end of a PDF line continues on the next one. Typesetters break URLs
+# after "/", "." or "-" WITHOUT adding a hyphen, so a trailing "-" is part of the URL
+# ("Multicore-\nTSNE" is the repo "Multicore-TSNE"). After "." the next line must not start a
+# sentence ("repo.\nWe ..." stays split).
+_URL_BREAK_RES = (
+    re.compile(rf"({_URL_OR_DOI}[/_=?&#%~-])[ \t]*\n[ \t]*(?=[A-Za-z0-9_])"),
+    re.compile(rf"({_URL_OR_DOI}\.)[ \t]*\n[ \t]*(?=[a-z0-9])"),
+)
+_SOFT_HYPHEN_URL_RE = re.compile(rf"({_URL_OR_DOI})-[ \t]*\n[ \t]*(?=[A-Za-z0-9])")
+
+
+def _join_broken_urls(text: str) -> str:
+    for _ in range(4):
+        joined = text
+        for pattern in _URL_BREAK_RES:
+            joined = pattern.sub(r"\1", joined)
+        if joined == text:
+            break
+        text = joined
+    return text
+
+
+def _sentence_around(text: str, start: int, end: int) -> str:
+    lo = max(text.rfind(". ", 0, start), text.rfind("\n\n", 0, start), text.rfind(".\n", 0, start))
+    hi_candidates = [i for i in (text.find(". ", end), text.find(".\n", end), text.find("\n\n", end)) if i >= 0]
+    hi = min(hi_candidates) if hi_candidates else len(text)
+    return re.sub(r"\s+", " ", text[lo + 1 if lo >= 0 else 0 : hi]).strip()
+
+
 def _snippet(text: str, start: int, end: int, radius: int = 45) -> str:
     lo = max(0, start - radius)
     hi = min(len(text), end + radius)
@@ -239,10 +290,17 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
 
     for page_num, section, text in _body_pages_without_references(pdf_idx):
         prio = 0 if section.lower() in _PRIORITY_SECTIONS else 1
-        # Unwrap PDF line-break hyphens inside URLs ("https://github.com/foo/\nbar")
-        unwrapped = re.sub(r"(https?://[^\s]+)-\n([A-Za-z0-9_./~%-]+)", r"\1\2", text)
+        unwrapped = _join_broken_urls(text)
+        # Rare soft hyphen inside a URL: keep the unhyphenated spelling as a fallback identifier.
+        soft_matches = list(_GITHUB_RE.finditer(_join_broken_urls(_SOFT_HYPHEN_URL_RE.sub(r"\1", text))))
+        hard_matches = list(_GITHUB_RE.finditer(unwrapped))
+        soft_ids = (
+            [f"{m.group(1)}/{_clean_trailing_punct(m.group(2)).removesuffix('.git')}" for m in soft_matches]
+            if len(soft_matches) == len(hard_matches)
+            else [""] * len(hard_matches)
+        )
 
-        for m in _GITHUB_RE.finditer(unwrapped):
+        for m, soft_id in zip(hard_matches, soft_ids, strict=True):
             raw_match = _clean_trailing_punct(m.group(0))
             owner = m.group(1)
             repo = _clean_trailing_punct(m.group(2))
@@ -255,9 +313,11 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                 CitedResource(
                     kind="github_repo",
                     identifier=ident,
+                    alt_identifier=soft_id if soft_id and soft_id != ident else "",
                     url=canonical_url,
                     cited_page=page_num,
                     cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                     priority=prio,
                 )
             )
@@ -278,6 +338,7 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                     url=canonical_url,
                     cited_page=page_num,
                     cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                     priority=prio,
                 )
             )
@@ -291,6 +352,7 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                     url=f"https://zenodo.org/records/{rec_id}",
                     cited_page=page_num,
                     cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                     priority=prio,
                 )
             )
@@ -304,6 +366,7 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                     url=f"https://figshare.com/articles/dataset/{art_id}",
                     cited_page=page_num,
                     cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                     priority=prio,
                 )
             )
@@ -317,6 +380,7 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                     url=f"https://osf.io/{node_id}/",
                     cited_page=page_num,
                     cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                     priority=prio,
                 )
             )
@@ -331,6 +395,7 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                         url=f"https://datadryad.org/stash/dataset/doi:10.5061/dryad.{did}",
                         cited_page=page_num,
                         cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                         priority=prio,
                     )
                 )
@@ -344,6 +409,7 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                     url=f"https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc={acc}",
                     cited_page=page_num,
                     cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                     priority=prio,
                 )
             )
@@ -357,6 +423,7 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                     url="",
                     cited_page=page_num,
                     cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                     priority=prio + 2,
                 )
             )
@@ -376,6 +443,7 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
                         url=raw_url,
                         cited_page=page_num,
                         cited_quote=_snippet(unwrapped, m.start(), m.end()),
+                    cited_context=_sentence_around(unwrapped, m.start(), m.end()),
                         priority=prio,
                     )
                 )
@@ -384,21 +452,41 @@ def extract_cited_resources(pdf_idx: PdfDocumentIndex, max_resources: int = 8) -
     return found[:max_resources]
 
 
+_NAT64_NETS = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
+
+
 def _is_forbidden_ip(ip_str: str) -> bool:
+    """Only globally routable unicast addresses are allowed.
+
+    `is_global` also rejects carrier-grade NAT (100.64.0.0/10, e.g. the 100.100.100.200 cloud
+    metadata service) and benchmarking ranges that `is_private` misses. IPv4 addresses embedded in
+    IPv6 (mapped, 6to4, Teredo, NAT64) are checked as IPv4 on every Python version.
+    """
     try:
-        addr = ipaddress.ip_address(ip_str)
+        addr = ipaddress.ip_address(ip_str.split("%", 1)[0])
     except ValueError:
         return True
-    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
-        return _is_forbidden_ip(str(addr.ipv4_mapped))
-    return bool(
-        addr.is_private
-        or addr.is_loopback
-        or addr.is_link_local
-        or addr.is_multicast
-        or addr.is_reserved
-        or addr.is_unspecified
-    )
+    if isinstance(addr, ipaddress.IPv6Address):
+        embedded = addr.ipv4_mapped or addr.sixtofour or (addr.teredo[1] if addr.teredo else None)
+        if embedded is None and any(addr in net for net in _NAT64_NETS):
+            embedded = ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF)
+        if embedded is not None:
+            return _is_forbidden_ip(str(embedded))
+    return bool(not addr.is_global or addr.is_multicast or addr.is_reserved or addr.is_unspecified)
+
+
+def is_rule_5b_blocked_name(text: str) -> bool:
+    """Rule 5(b) keyword filter on a URL path/query or file name, after undoing percent-encoding.
+
+    "retr%61ction" or double-encoded "%2565rratum" reach the server as "retraction"/"erratum".
+    """
+    decoded = text
+    for _ in range(3):
+        nxt = urllib.parse.unquote_plus(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    return bool(_BLOCKED_PATH_RE.search(text) or _BLOCKED_PATH_RE.search(decoded))
 
 
 def _is_blocked_rule_5b_host(host: str) -> bool:
@@ -437,8 +525,7 @@ def validate_resource_url(url: str, *, resolve_dns: bool = True) -> tuple[bool, 
     if _is_blocked_rule_5b_host(host):
         return False, "blocked_rule_5b", f"Host blocked by Rule 5(b) policy: {host}"
 
-    path_and_query = f"{parsed.path}?{parsed.query}"
-    if _BLOCKED_PATH_RE.search(path_and_query):
+    if is_rule_5b_blocked_name(f"{parsed.path}?{parsed.query}"):
         return False, "blocked_rule_5b", "URL path matches Rule 5(b) third-party assessment filter"
 
     if resolve_dns:
@@ -452,6 +539,55 @@ def validate_resource_url(url: str, *, resolve_dns: bool = True) -> tuple[bool, 
             pass
 
     return True, None, ""
+
+
+def _proxy_hosts() -> set[str]:
+    hosts = set()
+    for value in urllib.request.getproxies().values():
+        host = urllib.parse.urlparse(value if "://" in value else f"http://{value}").hostname
+        if host:
+            hosts.add(host.lower())
+    return hosts
+
+
+def _check_connected_peer(conn: http.client.HTTPConnection) -> None:
+    """Anti DNS-rebinding: the address actually connected to must be public.
+
+    The URL is validated by resolving its host first, but the connection resolves it again; a
+    hostile DNS server can answer a public IP to the check and 127.0.0.1 / 169.254.169.254 to the
+    connection. Connections to a configured proxy are exempt (the proxy resolves the target).
+    """
+    if getattr(conn, "_tunnel_host", None) or conn.host.lower() in _proxy_hosts():
+        return
+    try:
+        peer_ip = conn.sock.getpeername()[0]
+    except (OSError, AttributeError, IndexError):
+        return
+    if _is_forbidden_ip(str(peer_ip)):
+        conn.close()
+        raise _BlockedRedirectError("blocked_ssrf", f"Connected to forbidden IP address {peer_ip} (DNS rebinding)")
+
+
+class _CheckedHTTPConnection(http.client.HTTPConnection):
+    def connect(self):
+        super().connect()
+        _check_connected_peer(self)
+
+
+class _CheckedHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        super().connect()
+        _check_connected_peer(self)
+
+
+class _CheckedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_CheckedHTTPConnection, req)
+
+
+class _CheckedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_CheckedHTTPSConnection, req, context=self._context)
 
 
 class _BlockedRedirectError(Exception):
@@ -487,7 +623,13 @@ def _download_bytes(
     if not ok:
         return None, status, reason
 
-    opener = urllib.request.build_opener(_SafeRedirectHandler(resolve_dns=resolve_dns))
+    handlers: list[urllib.request.BaseHandler] = [_SafeRedirectHandler(resolve_dns=resolve_dns)]
+    if resolve_dns:
+        handlers += [_CheckedHTTPHandler(), _CheckedHTTPSHandler()]
+    opener = urllib.request.build_opener(*handlers)
+    # Wall-clock cap: per-socket timeouts never fire on a server that trickles one byte at a time.
+    deadline_s = max(3 * timeout_s, timeout_s + 2)
+    deadline = time.monotonic() + deadline_s
     req = urllib.request.Request(
         url,
         headers={
@@ -502,7 +644,9 @@ def _download_bytes(
                 return None, "skipped_size", f"Resource exceeds {max_bytes // (1024 * 1024)} MB cap"
             buf = bytearray()
             while True:
-                chunk = resp.read(65536)
+                if time.monotonic() > deadline:
+                    return None, "failed", f"Download exceeded its {deadline_s:.0f}s wall-clock limit"
+                chunk = resp.read1(65536)
                 if not chunk:
                     break
                 buf.extend(chunk)
@@ -528,9 +672,15 @@ def _is_safe_archive_member(rel_parts: tuple[str, ...]) -> bool:
     if not rel_parts:
         return False
     for part in rel_parts:
-        if not part or part in (".", "..") or part.startswith((".", "__")):
+        if not part or part in (".", "..") or part.startswith((".", "__")) or "\\" in part:
             return False
-    return True
+    # Rule 5(b): erratum notices, peer-review reports or commentaries bundled in a dataset/repo
+    return not is_rule_5b_blocked_name("/".join(rel_parts))
+
+
+# Decompressed bytes scanned in a tar.gz before giving up (skipping a member still inflates it).
+_TAR_SCAN_FACTOR = 8
+_TAR_MAX_MEMBERS = 5000
 
 
 def _safe_extract_tar_gz(
@@ -546,8 +696,20 @@ def _safe_extract_tar_gz(
     dest_root = dest_dir.resolve()
     dest_root.mkdir(parents=True, exist_ok=True)
 
+    scan_cap = _TAR_SCAN_FACTOR * max_total_bytes
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tf:
-        for member in tf.getmembers():
+        # Streamed member by member: getmembers() would inflate the whole archive (gzip bomb).
+        members: list[tarfile.TarInfo] = []
+        for _ in range(_TAR_MAX_MEMBERS):
+            member = tf.next()
+            if member is None or tf.offset > scan_cap:
+                break
+            members.append(member)
+        # Strip the GitHub/GitLab "repo-sha/" wrapper only when EVERY entry sits under one top folder:
+        # otherwise "cohortA/data.csv" and "cohortB/data.csv" would collide on "data.csv".
+        tops = {Path(m.name).parts[0] for m in members if Path(m.name).parts}
+        strip_top = len(tops) == 1 and all(len(Path(m.name).parts) > 1 for m in members if m.isfile())
+        for member in members:
             if len(extracted) >= max_files:
                 break
             if not member.isfile() or member.issym() or member.islnk():
@@ -555,16 +717,17 @@ def _safe_extract_tar_gz(
             if member.size <= 0 or member.size > max_total_bytes:
                 continue
             raw_parts = Path(member.name).parts
-            # Strip GitHub/GitLab single top-level repo-sha/ wrapper directory when present
-            rel_parts = raw_parts[1:] if len(raw_parts) > 1 else raw_parts
+            rel_parts = raw_parts[1:] if strip_top else raw_parts
+            if rel_parts and rel_parts[0] == "/":
+                rel_parts = rel_parts[1:]
             if not _is_safe_archive_member(rel_parts):
                 continue
             ext = Path(rel_parts[-1]).suffix.lower()
             if ext not in _KEEP_ARCHIVE_EXTS:
                 continue
             target = (dest_root / Path(*rel_parts)).resolve()
-            if not target.is_relative_to(dest_root):
-                continue
+            if not target.is_relative_to(dest_root) or target.exists():
+                continue  # outside staging, or a duplicate entry that would overwrite an earlier file
             if total_written + member.size > max_total_bytes:
                 continue
             fh = tf.extractfile(member)
@@ -609,8 +772,8 @@ def _safe_extract_zip(
             if ext not in _KEEP_ARCHIVE_EXTS:
                 continue
             target = (dest_root / Path(*rel_parts)).resolve()
-            if not target.is_relative_to(dest_root):
-                continue
+            if not target.is_relative_to(dest_root) or target.exists():
+                continue  # outside staging, or a duplicate entry that would overwrite an earlier file
             if total_written + info.file_size > max_total_bytes:
                 continue
             with zf.open(info, "r") as zfh:
@@ -652,6 +815,17 @@ def _fetch_single_resource(
             ),
         )
 
+    if res.cited_context and _BLOCKED_PATH_RE.search(res.cited_context):
+        # "An erratum/commentary/reanalysis is available at <link>": a third-party assessment (Rule 5b).
+        return FetchedResourceRecord(
+            kind=res.kind,
+            identifier=res.identifier,
+            url=res.url,
+            cited_page=res.cited_page,
+            status="blocked_rule_5b",
+            note="Cited as an erratum, commentary, reanalysis or review, not as the paper's own data/code.",
+        )
+
     if res.url:
         ok, err_status, reason = validate_resource_url(res.url, resolve_dns=False)
         if not ok:
@@ -664,13 +838,31 @@ def _fetch_single_resource(
                 note=reason,
             )
 
-    slug = _safe_filename(f"{res.kind}_{res.identifier}")
+    # Distinct resources never share a folder, even when their sanitized names coincide.
+    digest = hashlib.sha256(f"{res.kind}:{res.identifier}".encode()).hexdigest()[:10]
+    slug = f"{_safe_filename(f'{res.kind}_{res.identifier}')[:80]}_{digest}"
     sub_dir = dest_root / slug
+    used_names: set[str] = set()
+
+    def _api_file_ok(name: str) -> str | None:
+        """Unique sanitized file name, or None for Rule 5(b) names (erratum/review notes in a dataset)."""
+        fname = _safe_filename(name)
+        if is_rule_5b_blocked_name(name) or is_rule_5b_blocked_name(fname):
+            return None
+        stem, suffix = Path(fname).stem, Path(fname).suffix
+        n = 2
+        while fname.lower() in used_names:
+            fname, n = f"{stem}_{n}{suffix}", n + 1
+        used_names.add(fname.lower())
+        return fname
 
     # 1. GitHub repository -> official codeload tarball (zero API key needed!)
     if res.kind == "github_repo":
         tar_url = f"https://codeload.github.com/{res.identifier}/tar.gz/HEAD"
         blob, err_status, note = downloader(tar_url, timeout_s, max_file_bytes)
+        if blob is None and err_status == "failed" and res.alt_identifier:
+            alt_url = f"https://codeload.github.com/{res.alt_identifier}/tar.gz/HEAD"
+            blob, err_status, note = downloader(alt_url, timeout_s, max_file_bytes)
         if blob is None:
             return FetchedResourceRecord(
                 kind=res.kind, identifier=res.identifier, url=res.url,
@@ -733,7 +925,9 @@ def _fetch_single_resource(
         try:
             meta = json.loads(meta_blob.decode("utf-8", errors="replace"))
             for fobj in (meta.get("files") or [])[:12]:
-                fname = _safe_filename(str(fobj.get("key") or "file"))
+                fname = _api_file_ok(str(fobj.get("key") or "file"))
+                if fname is None:
+                    continue
                 size = int(fobj.get("size") or 0)
                 dl = (fobj.get("links") or {}).get("self") or ""
                 if not dl or size > max_file_bytes:
@@ -780,7 +974,9 @@ def _fetch_single_resource(
         try:
             meta = json.loads(meta_blob.decode("utf-8", errors="replace"))
             for fobj in (meta.get("files") or [])[:12]:
-                fname = _safe_filename(str(fobj.get("name") or "file"))
+                fname = _api_file_ok(str(fobj.get("name") or "file"))
+                if fname is None:
+                    continue
                 size = int(fobj.get("size") or 0)
                 dl = str(fobj.get("download_url") or "")
                 if not dl or size > max_file_bytes:
@@ -827,7 +1023,9 @@ def _fetch_single_resource(
                 attrs = item.get("attributes") or {}
                 if attrs.get("kind") != "file":
                     continue
-                fname = _safe_filename(str(attrs.get("name") or "file"))
+                fname = _api_file_ok(str(attrs.get("name") or "file"))
+                if fname is None:
+                    continue
                 size = int(attrs.get("size") or 0)
                 dl = str((item.get("links") or {}).get("download") or "")
                 if not dl or size > max_file_bytes:
@@ -907,7 +1105,9 @@ def _fetch_single_resource(
             meta = json.loads(meta_blob.decode("utf-8", errors="replace"))
             files_list = ((meta.get("_embedded") or {}).get("stash:files") or [])[:10]
             for fobj in files_list:
-                fname = _safe_filename(str(fobj.get("path") or "file"))
+                fname = _api_file_ok(str(fobj.get("path") or "file"))
+                if fname is None:
+                    continue
                 size = int(fobj.get("size") or 0)
                 dl_path = ((fobj.get("_links") or {}).get("stash:download") or {}).get("href") or ""
                 if not dl_path or size > max_file_bytes:

@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+import shutil
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -780,6 +781,14 @@ def _fetch_and_ingest_cited_resources(
     """Rule 5(a)(ii): identify & safely retrieve public datasets/code cited by `bundle.main_pdf`."""
     if not bundle.main_pdf:
         return 0
+    if any(rel == "fetched" or rel.startswith("fetched/") for rel in bundle.file_hashes):
+        bundle.parse_warnings.append(
+            "Cited resources were not fetched: the supplied folder already contains a `fetched/` entry."
+        )
+        return 0
+    # Files left by an earlier run (or a resource that failed this time) must never be indexed.
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir)
     try:
         records = fetch_cited_resources_for_pdf(
             bundle.main_pdf,

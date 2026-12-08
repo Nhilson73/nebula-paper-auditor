@@ -839,6 +839,7 @@ def _fetch_single_resource(
             )
 
     # Distinct resources never share a folder, even when their sanitized names coincide.
+    dest_root = dest_root.resolve()
     digest = hashlib.sha256(f"{res.kind}:{res.identifier}".encode()).hexdigest()[:10]
     slug = f"{_safe_filename(f'{res.kind}_{res.identifier}')[:80]}_{digest}"
     sub_dir = dest_root / slug
@@ -1186,6 +1187,7 @@ def fetch_cited_resources_for_pdf(
     if not candidates:
         return []
 
+    staging_dir = staging_dir.resolve()
     dl = downloader or _default_downloader
     records: list[FetchedResourceRecord] = []
     t0 = time.perf_counter()

@@ -472,3 +472,43 @@ def test_fetched_pdf_not_flagged_by_blind_regex_arithmetic_scanner(tmp_path: Pat
     findings = run_deterministic_paper_checks(bundle)
     assert findings.anomalies == []
 
+
+def test_relative_output_dir_fetches_tar_and_zip_cleanly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """CLI default `--output ./outputs` is relative; tar/zip extraction must resolve staging_dir cleanly."""
+    monkeypatch.chdir(tmp_path)
+    col_dir = Path("collection")
+    paper_dir = col_dir / "01_Rel_Out_Paper"
+    paper_dir.mkdir(parents=True)
+    _create_pdf_file(
+        paper_dir / "paper.pdf",
+        [
+            ("Relative Output Dir Test\n"
+            "Data Availability\n"
+            "Code at https://github.com/RelOrg/RelRepo and archive https://example.org/data.zip.")
+        ],
+    )
+
+    repo_tar = _build_tar_gz({"RelRepo-main/data.csv": b"x,y\n1,2\n3,4\n"})
+    extra_zip = _build_zip({"extra.csv": b"a,b\n5,6\n7,8\n"})
+
+    def mock_dl(url: str, timeout_s: float, max_bytes: int):
+        if "codeload.github.com/RelOrg/RelRepo" in url:
+            return repo_tar, None, ""
+        if url == "https://example.org/data.zip":
+            return extra_zip, None, ""
+        return None, "failed", f"unexpected {url}"
+
+    settings = AuditorSettings(
+        auditor_mode="deterministic",
+        allow_cited_resource_fetch=True,
+        fetch_in_deterministic_mode=True,
+    )
+    dossiers, _summary, telemetry = asyncio.run(
+        audit_collection(col_dir, Path("outputs/rel_run"), settings=settings, resource_downloader=mock_dl)
+    )
+    assert telemetry.cited_resources_fetched == 2
+    assert len(dossiers) == 1
+    assert any("RelOrg/RelRepo" in v for v in dossiers[0].data_and_code_check.verified)
+    assert any("data.zip" in v for v in dossiers[0].data_and_code_check.verified)
+
+

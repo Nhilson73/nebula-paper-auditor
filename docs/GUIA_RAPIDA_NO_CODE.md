@@ -72,11 +72,10 @@ Al terminar, abre `resultados/dossiers/<nombre_del_paper>_dossier.md`. Todos los
 
 1. **Summary (Resumen):** Qué afirma el artículo en **150 palabras o menos**.
 2. **Main Claims (Afirmaciones principales):** Lista numerada con los números clave y su fuente exacta (`archivo | página | frase textual`).
-3. **Evidence Check (Verificación de evidencia):** Cada afirmación recibe un semáforo honesto:
-   - 🟢 **`Supported` (Respaldado):** Los datos o el cálculo en el sandbox confirman lo que dice el texto.
-   - 🟡 **`Partially supported` (Parcialmente respaldado):** Parte de los números se verificó, pero falta código o datos crudos para reproducir el modelo estadístico completo.
-   - 🔴 **`Not supported` (No respaldado):** Se encontró un error aritmético, un p-value imposible o una discrepancia clara entre lo recalculado y lo reportado.
-   - ⚪ **`Cannot be assessed` (No evaluable):** Faltan los datos o archivos necesarios para comprobar esa afirmación. En este caso el sistema no estima ni completa la información: la marca como no evaluable.
+3. **Evidence Check (Verificación de evidencia):** Cada afirmación recibe una de las etiquetas oficiales:
+   - 🟢 **`Verified` (Verificada):** La evidencia disponible confirma la afirmación.
+   - 🔴 **`Contradicted` (Contradicha):** La evidencia disponible contradice la afirmación.
+   - ⚪ **`Cannot be assessed` (No evaluable):** La evidencia es insuficiente o falta información para decidir. Si solo se pudo comprobar una parte, describe ese alcance en la evaluación y no inventes una cuarta etiqueta.
 4. **Data and Code Check:** Qué tablas y scripts se verificaron, qué falló y qué no se pudo ejecutar.
 5. **Reporting Gaps (Brechas de reporte):** Mantiene **estrictamente separados** los **Problemas Documentados** (errores reales o erratas detectadas) de la **Información Faltante** (archivos o métodos que no se entregaron).
 6. **Questions for the Authors:** Preguntas concretas y accionables que un revisor humano debería hacerle a los autores.

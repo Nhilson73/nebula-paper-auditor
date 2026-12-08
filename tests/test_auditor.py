@@ -422,3 +422,60 @@ def test_citation_guard_preserves_math_inequality_direction_and_normalizes_glyph
     assert not _quote_matches_text("|w(v)| >= 2L_E(v)", source)
     assert not _quote_matches_text("a = b", source)
 
+
+def test_parse_pdf_sanitizes_control_bytes_in_title_and_text(tmp_path: Path):
+    import pymupdf
+
+    from paper_auditor.ingestion.collection_loader import parse_pdf
+
+    pdf_path = tmp_path / "ctrl.pdf"
+    doc = pymupdf.open()
+    pg = doc.new_page()
+    pg.insert_text((50, 80), "Paired Model\x03 Evaluation\tof OCR Algorithms", fontsize=16)
+    pg.insert_text((50, 120), "Abstract\nAccuracy was 94.2%\twith p\x07< 0.01.", fontsize=10)
+    doc.save(pdf_path)
+    doc.close()
+
+    parsed = parse_pdf(pdf_path, "ctrl.pdf", enable_ocr=False)
+    assert "\x03" not in parsed.title and "\t" not in parsed.title
+    assert "\x07" not in parsed.pages[0].text and "\t" not in parsed.pages[0].text
+
+
+def test_parse_pdf_offline_ocr_reads_raster_scanned_image_page(tmp_path: Path):
+    import shutil
+
+    import pymupdf
+
+    from paper_auditor.ingestion.collection_loader import _text_layer_warning, parse_pdf
+
+    # First render text to a raster image, then embed ONLY that raster image in a 0-text PDF
+    src = pymupdf.open()
+    spg = src.new_page(width=595, height=400)
+    spg.insert_text(
+        (50, 80),
+        "SCANNED GEOTECHNICAL STUDY 1982\nAbstract: Laboratory data from 170 soils confirm K0 equals 0.45.",
+        fontsize=14,
+    )
+    pix = spg.get_pixmap(dpi=200)
+    img_bytes = pix.tobytes("png")
+    src.close()
+
+    scanned_path = tmp_path / "scanned_raster.pdf"
+    dst = pymupdf.open()
+    dpg = dst.new_page(width=595, height=400)
+    dpg.insert_image(dpg.rect, stream=img_bytes)
+    dst.save(scanned_path)
+    dst.close()
+
+    # With OCR disabled -> graceful 0-text warning
+    no_ocr = parse_pdf(scanned_path, "scanned_raster.pdf", enable_ocr=False)
+    assert no_ocr.ocr_pages == 0
+    assert "no extractable text layer" in (_text_layer_warning(no_ocr) or "")
+
+    # With OCR enabled (when tesseract is installed on host) -> text recovered offline
+    if shutil.which("tesseract"):
+        with_ocr = parse_pdf(scanned_path, "scanned_raster.pdf", enable_ocr=True)
+        assert with_ocr.ocr_pages == 1
+        combined = with_ocr.full_text()
+        assert "170" in combined or "soils" in combined.lower()
+        assert "Offline Tesseract OCR" in (_text_layer_warning(with_ocr) or "")

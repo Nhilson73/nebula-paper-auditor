@@ -107,8 +107,10 @@ def test_extract_cited_resources_all_connectors_and_excludes_references():
     found = extract_cited_resources(pdf_idx, max_resources=20)
     by_id = {(r.kind, r.identifier): r for r in found}
 
-    # Unwrapped PDF line-break hyphen on GitHub repo!
-    assert ("github_repo", "BioLab/AlphaPipeline") in by_id
+    # A URL broken at a hyphen keeps it (typesetters do not hyphenate URLs: "Multicore-\nTSNE" is
+    # the repo "Multicore-TSNE"); the unhyphenated spelling is kept as the fallback identifier.
+    assert ("github_repo", "BioLab/Alpha-Pipeline") in by_id
+    assert by_id[("github_repo", "BioLab/Alpha-Pipeline")].alt_identifier == "BioLab/AlphaPipeline"
     assert ("gitlab_repo", "Org/StatsRepo") in by_id
     assert ("zenodo", "zenodo:9876543") in by_id
     assert ("figshare", "figshare:7654321") in by_id

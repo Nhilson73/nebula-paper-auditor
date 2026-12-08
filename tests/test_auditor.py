@@ -405,3 +405,20 @@ def test_context_digest_includes_late_results_beyond_24k_chars(tmp_path: Path):
     digest = _build_paper_context_digest(bundle, DeterministicAuditFindings())
     assert "Table 3 verified sensory score = 8.45 (p = 0.0012)." in digest
     assert "Author A (2024)" not in digest
+
+
+def test_citation_guard_preserves_math_inequality_direction_and_normalizes_glyphs():
+    from paper_auditor.verification.citation_guard import _quote_matches_text
+
+    source = "Then H(v) + c \u2a7e 1/2 and |w(v)| \u2a7d 2L_E(v) for all t \u2a7e 0, with a \u2260 b."
+    # Equivalent Unicode / ASCII glyphs match cleanly
+    assert _quote_matches_text("H(v) + c >= 1/2", source)
+    assert _quote_matches_text("H(v) + c \u2265 1/2", source)
+    assert _quote_matches_text("|w(v)| <= 2L_E(v)", source)
+    assert _quote_matches_text("a != b", source)
+    # Flipped inequality direction MUST be rejected
+    assert not _quote_matches_text("H(v) + c <= 1/2", source)
+    assert not _quote_matches_text("H(v) + c \u2264 1/2", source)
+    assert not _quote_matches_text("|w(v)| >= 2L_E(v)", source)
+    assert not _quote_matches_text("a = b", source)
+

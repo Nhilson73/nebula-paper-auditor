@@ -339,7 +339,9 @@ def parse_pdf(path: Path, rel_path: str, max_pages: int = 60) -> PdfDocumentInde
     for idx in range(min(total_pages, max_pages)):
         page = doc[idx]
         p_num = idx + 1
-        text = page.get_text("text") or ""
+        raw_page_text = page.get_text("text") or ""
+        # Replace stray non-whitespace control bytes (e.g. Type-3 math font \x02 for Ω) with spaces
+        text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", raw_page_text)
         if p_num == 1 and not title:
             title = _extract_title_from_first_page(page, text)
         current_section = _detect_section(text, current_section)

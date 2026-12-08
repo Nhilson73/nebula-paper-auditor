@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import pymupdf
 
-from paper_auditor.ingestion.tables import promote_header_row_with_index
+from paper_auditor.ingestion.tables import promote_header_row_with_index, read_text_table
 
 logger = logging.getLogger(__name__)
 
@@ -498,7 +498,7 @@ def parse_tabular_file(path: Path, rel_path: str) -> tuple[list[TabularSheetProf
     try:
         if ext in (".csv", ".tsv"):
             sep = "\t" if ext == ".tsv" else None
-            df = pd.read_csv(path, sep=sep, engine="python", nrows=MAX_TABLE_ROWS + 1)
+            df = read_text_table(path, sep=sep, nrows=MAX_TABLE_ROWS + 1)
             df = _cap_rows(df, rel_path, warnings)
             profiles.append(_profile_dataframe(df, rel_path=rel_path, sheet_name="main"))
         elif ext in (".xlsx", ".xls"):
@@ -651,6 +651,17 @@ def _extract_readme_title(text_files: list[TextFileIndex]) -> str:
     return ""
 
 
+def _pdf_warnings(pdf_idx: PdfDocumentIndex) -> list[str]:
+    warnings = []
+    if pdf_idx.num_pages > len(pdf_idx.pages):
+        warnings.append(
+            f"PDF {pdf_idx.rel_path} has {pdf_idx.num_pages} pages; only the first {len(pdf_idx.pages)} "
+            "were indexed (max_pdf_pages), so later pages cannot be quoted or checked."
+        )
+    text_warning = _text_layer_warning(pdf_idx)
+    return [*warnings, text_warning] if text_warning else warnings
+
+
 def _text_layer_warning(pdf_idx: PdfDocumentIndex) -> str | None:
     chars = sum(len(pg.text.strip()) for pg in pdf_idx.pages)
     if chars < 40:
@@ -674,16 +685,19 @@ def _load_single_paper(paper_id: str, entry_path: Path, max_pdf_pages: int) -> P
             pdf_idx = parse_pdf(entry_path, rel_path=entry_path.name, max_pages=max_pdf_pages)
             bundle.main_pdf = pdf_idx
             bundle.title = pdf_idx.title or paper_id
-            warn = _text_layer_warning(pdf_idx)
-            if warn:
-                bundle.parse_warnings.append(warn)
+            bundle.parse_warnings.extend(_pdf_warnings(pdf_idx))
         except Exception as exc:  # noqa: BLE001
             bundle.parse_warnings.append(f"Failed to parse PDF {entry_path.name}: {exc}")
         return bundle
 
     bundle = PaperBundle(paper_id=paper_id, folder=entry_path, title=paper_id)
+    # Hidden or tool folders (.git, .ipynb_checkpoints, __MACOSX, __pycache__) are not paper files:
+    # checkpoint notebooks would otherwise be executed twice and .git objects hashed as data.
     all_files = sorted(
-        p for p in entry_path.rglob("*") if p.is_file() and not p.name.startswith(".")
+        p
+        for p in entry_path.rglob("*")
+        if p.is_file()
+        and not any(part.startswith((".", "__")) for part in p.relative_to(entry_path).parts)
     )
 
     pdf_candidates: list[tuple[Path, str]] = []
@@ -715,9 +729,7 @@ def _load_single_paper(paper_id: str, entry_path: Path, max_pdf_pages: int) -> P
     for idx, (pdf_path, rel) in enumerate(pdf_candidates):
         try:
             pdf_idx = parse_pdf(pdf_path, rel_path=rel, max_pages=max_pdf_pages)
-            warn = _text_layer_warning(pdf_idx)
-            if warn:
-                bundle.parse_warnings.append(warn)
+            bundle.parse_warnings.extend(_pdf_warnings(pdf_idx))
             if idx == 0:
                 bundle.main_pdf = pdf_idx
                 bundle.title = pdf_idx.title or paper_id

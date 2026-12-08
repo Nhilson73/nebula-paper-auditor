@@ -192,6 +192,17 @@ _GENERIC_TOKENS = {
 }
 
 
+def _polarity(text: str, pos_re: re.Pattern[str], neg_re: re.Pattern[str]) -> int:
+    """+1 / -1 for a one-directional claim, 0 when it has no cue or both directions.
+
+    Positive cues inside a negated phrase ("not associated with risk") do not count, and a claim
+    with both directions ("higher in A and lower in B") is not a finding a second paper can contradict.
+    """
+    neg = bool(neg_re.search(text))
+    pos = bool(pos_re.search(neg_re.sub(" ", text)))
+    return 0 if pos == neg else (1 if pos else -1)
+
+
 def detect_deterministic_conflicts(
     dossiers: list[ReviewDossier],
 ) -> list[ConflictItem]:
@@ -215,9 +226,8 @@ def detect_deterministic_conflicts(
                     shared = tokens_a & tokens_b
                     if len(shared) < 2:
                         continue
-                    a_pos, a_neg = bool(pos_re.search(ta)), bool(neg_re.search(ta))
-                    b_pos, b_neg = bool(pos_re.search(tb)), bool(neg_re.search(tb))
-                    if (a_pos and b_neg) or (a_neg and b_pos):
+                    a_pol, b_pol = _polarity(ta, pos_re, neg_re), _polarity(tb, pos_re, neg_re)
+                    if a_pol and b_pol and a_pol != b_pol:
                         cites = [
                             c for c in (ca.source_citation, cb.source_citation) if c.verified
                         ]

@@ -297,6 +297,30 @@ def _no_claims_evidence_item(bundle: PaperBundle) -> EvidenceCheckItem:
     )
 
 
+def _evidence_renumbering(claims: list[MainClaim], evidence: list[EvidenceCheckItem]):
+    """Map LLM evidence items onto the 1..n numbering the dossier gives the kept main claims.
+
+    Claims are renumbered 1..n, so an LLM that numbered them 1, 3, 4 (or listed more than
+    max_claims_per_paper) would otherwise attach verdicts to the wrong claim. Matching is by claim
+    text first, then by the LLM's original number when every evidence number refers to a claim.
+    """
+    by_text = {normalize_text(mc.claim): idx for idx, mc in enumerate(claims, start=1)}
+    by_number: dict[int, int] = {}
+    for idx, mc in enumerate(claims, start=1):
+        by_number.setdefault(mc.number, idx)
+    numbers_known = all(ev.claim_number in by_number for ev in evidence)
+
+    def renumber(ev: EvidenceCheckItem) -> int:
+        text_idx = by_text.get(normalize_text(ev.claim))
+        if text_idx is not None:
+            return text_idx
+        if numbers_known:
+            return by_number[ev.claim_number]
+        return ev.claim_number
+
+    return renumber
+
+
 def _unverified_source(bundle: PaperBundle) -> Citation:
     """Placeholder that is explicitly NOT a citation: the LLM's source failed verbatim checks."""
     return Citation(
@@ -618,7 +642,8 @@ async def audit_single_paper(
     total_verified_cites = 0
 
     verified_claims: list[MainClaim] = []
-    for idx, mc in enumerate(plan.main_claims[: settings.max_claims_per_paper], start=1):
+    kept_claims = plan.main_claims[: settings.max_claims_per_paper]
+    for idx, mc in enumerate(kept_claims, start=1):
         v_cites, st = filter_and_verify_citations([mc.source_citation], bundle, collection=collection)
         total_stripped += st
         if v_cites:
@@ -630,7 +655,9 @@ async def audit_single_paper(
             )
 
     verified_checks: list[EvidenceCheckItem] = []
+    renumber = _evidence_renumbering(kept_claims, draft.evidence_check)
     for ev in draft.evidence_check:
+        ev = ev.model_copy(update={"claim_number": renumber(ev)})
         v_cites, st = filter_and_verify_citations(ev.citations, bundle, collection=collection)
         total_stripped += st
         total_verified_cites += len(v_cites)
@@ -645,6 +672,20 @@ async def audit_single_paper(
         verified_checks.append(
             ev.model_copy(update={"verdict": verdict, "rationale": rationale, "citations": v_cites})
         )
+
+    # Rubric: every listed main claim carries a verdict, even if the LLM skipped it.
+    covered = {ev.claim_number for ev in verified_checks}
+    for mc in verified_claims:
+        if mc.number not in covered:
+            verified_checks.append(
+                EvidenceCheckItem(
+                    claim_number=mc.number,
+                    claim=mc.claim,
+                    verdict="Cannot be assessed",
+                    rationale="The verification pass returned no verdict for this claim.",
+                    citations=[],
+                )
+            )
 
     if not verified_checks:
         verified_checks.append(_no_claims_evidence_item(bundle))
@@ -804,17 +845,30 @@ async def audit_collection(
             further_evidence = coll_res.further_evidence_needed or further_evidence
             # Verify every cross-paper conflict citation deterministically (and enforce paper_a != paper_b)!
             llm_conflicts: list[ConflictItem] = []
+            papers_by_id = {p.paper_id.lower(): p for p in collection.papers}
             for cf in coll_res.conflicting_findings:
-                if cf.paper_a.strip() == cf.paper_b.strip():
+                pa = papers_by_id.get(cf.paper_a.strip().lower())
+                pb = papers_by_id.get(cf.paper_b.strip().lower())
+                if pa is None or pb is None or pa is pb:
+                    # A conflict naming a paper that is not in the collection is itself fabricated.
+                    total_stripped_cites += len(cf.citations)
                     continue
                 valid_cites: list[Citation] = []
                 for c in cf.citations:
-                    target = next((p for p in collection.papers if p.paper_id == c.paper_id), None)
-                    if target:
-                        vc, st = filter_and_verify_citations([c], target, collection=collection)
-                        total_stripped_cites += st
-                        valid_cites.extend(vc)
-                llm_conflicts.append(cf.model_copy(update={"citations": valid_cites}))
+                    target = papers_by_id.get(c.paper_id.strip().lower())
+                    if target is not pa and target is not pb:
+                        total_stripped_cites += 1  # evidence from a third or unknown paper
+                        continue
+                    vc, st = filter_and_verify_citations(
+                        [c.model_copy(update={"paper_id": target.paper_id})], target, collection=collection
+                    )
+                    total_stripped_cites += st
+                    valid_cites.extend(vc)
+                if not valid_cites:
+                    continue  # no verbatim evidence survived: the deterministic detector covers the pair
+                llm_conflicts.append(
+                    cf.model_copy(update={"paper_a": pa.paper_id, "paper_b": pb.paper_id, "citations": valid_cites})
+                )
             conflicts = merge_cross_paper_conflicts(conflicts, llm_conflicts)
         else:
             conflicts = merge_cross_paper_conflicts(conflicts, [])

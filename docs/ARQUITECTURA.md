@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Flujo Completo de Auditoría (0% Búsqueda Web — Regla 6b)
+## 1. Flujo Completo de Auditoría (sin evaluaciones externas prohibidas — Regla específica 5.b)
 
 ```mermaid
 flowchart TD
@@ -50,7 +50,7 @@ Heredados de la Capa 1 universal de **Nebula Origin Intelligence™**:
 ```text
 src/paper_auditor/
 ├── cli.py                       # Comando único CLI: python -m paper_auditor
-├── config.py                    # Configuración Pydantic Settings (Regla 6b: allow_external_retrieval=False)
+├── config.py                    # Configuración Pydantic Settings (recuperación externa desactivada por política del proyecto)
 ├── schemas.py                   # Contratos Pydantic v2 exactos para la rúbrica de 7 secciones + EVR/CIR
 ├── ingestion/
 │   ├── collection_loader.py     # Carga paralela: PDF (cuerpo 85k sin References, títulos por fuente, OCR offline thread-safe con _OCR_LOCK), Excel (calamine Rust), CSV/TSV, R (.rda), DOCX, código

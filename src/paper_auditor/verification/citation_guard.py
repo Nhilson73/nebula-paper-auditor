@@ -80,6 +80,9 @@ def _canonical(text: str) -> str:
 _NUMERIC_MARKS = (
     (re.compile(r"(?<=\d)\. ?(?=\d)"), "d"),
     (re.compile(r"(?<![0-9a-z])-(?=\.?\d)"), "m"),
+    (re.compile(r"[\u2264\u2a7d]|<="), " le "),
+    (re.compile(r"[\u2265\u2a7e]|>="), " ge "),
+    (re.compile(r"\u2260|!="), " ne "),
     (re.compile(r"<"), " lt "),
     (re.compile(r">"), " gt "),
     (re.compile(r"="), " eq "),

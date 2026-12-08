@@ -84,13 +84,14 @@ Al terminar, abre `resultados/dossiers/<nombre_del_paper>_dossier.md`. Todos los
 Al final de la carpeta `resultados/` encontrarás además:
 - **`COLLECTION_SUMMARY.md`**: compara **todos los papers juntos** (estudios que comparten datos, hallazgos contradictorios entre papers y qué evidencia falta).
 - **`reproduction_scripts/`**: los scripts Python reales que el sistema ejecutó para comprobar los números (puedes volver a correrlos tú mismo para verificar).
+- **`_fetched_resources/`** *(opcional)*: cuando un artículo viene solo en PDF y cita datasets o repositorios públicos, aquí se guardan de forma aislada los archivos descargados (tu carpeta original nunca se modifica).
 - **`RUN_TELEMETRY.json`**: cuánto tardó, cuánto costó (`$0.00` en modo gratuito) y el puntaje de eficiencia **`EVR`**.
 
 ---
 
 ## 5. ¿Y si quiero activar el modo profundo con IA (`--mode hybrid`)?
 
-Este modo es **opcional**. En modo `hybrid`, el sistema además **escribe y ejecuta scripts Python a medida** para recalcular tablas complejas de cada paper y hace una revisión científica profunda (~10 centavos de dólar por paper).
+Este modo es **opcional**. En modo `hybrid`, el sistema además **descarga de forma segura datos/código públicos citados por el paper** (si faltan en la carpeta, desactivable con `--no-fetch-resources`), **escribe y ejecuta scripts Python a medida** para recalcular tablas complejas de cada paper y hace una revisión científica profunda (~12 centavos de dólar por paper).
 
 Solo copia `.env.example` a `.env` y pega tu llave de Anthropic (o Gemini):
 ```env
@@ -103,6 +104,7 @@ Luego corre el mismo comando sin `--mode deterministic`:
 ```bash
 python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./resultados
 ```
+*(Si prefieres activar la recuperación de datos citados también en modo gratuito `$0.00`, añade `--fetch-resources` junto con `--mode deterministic`.)*
 Si alguna llave falla o se queda sin saldo, el sistema continúa: pasa automáticamente al modelo de respaldo o al modo determinista sin costo.
 
 ---

@@ -118,3 +118,5 @@ Si alguna llave falla o se queda sin saldo, el sistema continúa: pasa automáti
 | **CIR (Citation Integrity Rate)** | Porcentaje de citas que pasaron la prueba literal. Nuestro objetivo es siempre **100%**. |
 | **EVR (Evidence Value per Resource)** | Puntaje de **eficiencia** heredado de Nebula: mide cuánta evidencia verificable producimos por cada unidad de tokens, llamadas y costo en dólares. Mientras más alto, mejor. |
 | **Errata / Correction** | Aviso oficial que publica una revista científica cuando descubre un error en un artículo ya publicado. |
+
+> ¿Quieres ver la explicación sencilla (y cómo se pronuncian) todos los demás términos técnicos del repositorio —como *sandbox*, *firewall*, *OCR offline*, *anti-SSRF* o *licencia MIT*? Consulta el **[Glosario Completo para Principiantes](./GLOSARIO.md)**.

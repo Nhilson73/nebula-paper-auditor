@@ -152,6 +152,7 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 ## Documentación del Proyecto (ES-419, No-Code y Técnica)
 
 - **[Guía Rápida (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)** — Empieza aquí si no programas.
+- **[Glosario para Principiantes](./docs/GLOSARIO.md)** — Cada término técnico explicado en lenguaje sencillo (con pronunciación aproximada).
 - **[Política de Recursos y Fórmula EVR](./RESOURCE_POLICY.md)** — Cómo maximizamos rigor con el menor costo posible.
 - **[Arquitectura Técnica](./docs/ARQUITECTURA.md)** — Diagrama completo, sandbox seguro e invariantes anti-alucinación.
 - **[Licencia MIT](./LICENSE)** — Licencia OSI de uso comercial (Regla 6.b).

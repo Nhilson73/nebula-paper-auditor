@@ -513,3 +513,31 @@ def test_parse_pdf_offline_ocr_triggers_on_watermarked_scanned_page(tmp_path: Pa
     parsed = parse_pdf(wm_pdf, "watermarked_scan.pdf", enable_ocr=True)
     assert parsed.ocr_pages == 1
     assert "1423" in parsed.full_text() or "reactions" in parsed.full_text().lower()
+
+
+@pytest.mark.asyncio
+async def test_uniform_font_pdf_title_and_no_duplicate_deterministic_summary(tmp_path: Path):
+    """Uniform-font PDFs must not swallow the whole first page into title or duplicate title in Summary."""
+    col = tmp_path / "col"
+    pdir = col / "01_Uniform_Font_Paper"
+    pdir.mkdir(parents=True)
+    _make_pdf(
+        pdir / "paper.pdf",
+        "",
+        (
+            "Soil Moisture Sensors in Highland Coffee Farms\n"
+            "Abstract\n"
+            "We evaluated 30 plots and observed a significant 18% yield improvement (p = 0.02).\n"
+            "Methods\n"
+            "Plots were randomized across three elevations."
+        ),
+    )
+
+    dossiers, _summary, _tel = await audit_collection(
+        col, tmp_path / "out", settings=AuditorSettings(auditor_mode="deterministic")
+    )
+    assert len(dossiers) == 1
+    d = dossiers[0]
+    assert d.title == "Soil Moisture Sensors in Highland Coffee Farms"
+    assert d.summary.count("Soil Moisture Sensors in Highland Coffee Farms") == 1
+

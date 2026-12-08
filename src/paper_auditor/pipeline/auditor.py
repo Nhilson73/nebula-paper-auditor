@@ -350,11 +350,15 @@ def _build_deterministic_dossier(
     """Guaranteed, zero-cost, 100% citation-verified deterministic ReviewDossier."""
     claims = _extract_deterministic_claims(bundle, max_claims=settings.max_claims_per_paper)
 
-    # Build concise <=150-word summary from Abstract / Page 1
+    # Build concise <=150-word summary from Abstract / Page 1 (without duplicating leading title)
     raw_summary = f"Paper '{bundle.title}' ({bundle.paper_id}) was audited against its supplied files."
     if bundle.main_pdf and bundle.main_pdf.pages:
         p1 = re.sub(r"\s+", " ", bundle.main_pdf.pages[0].text).strip()
-        raw_summary = f"{bundle.title}. {p1[:850]}"
+        title_norm = normalize_text(bundle.title)
+        if p1 and title_norm and normalize_text(p1).startswith(title_norm):
+            raw_summary = p1[:950]
+        elif p1:
+            raw_summary = f"{bundle.title}. {p1[:850]}"
     summary, word_count = enforce_word_limit(raw_summary, max_words=150)
 
     has_data = bool(bundle.tabular_profiles)

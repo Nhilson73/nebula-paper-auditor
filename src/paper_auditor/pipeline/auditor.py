@@ -341,7 +341,7 @@ def _build_deterministic_dossier(
         ]
         matching_anomalies = [a for a in det.anomalies if any(c.quote in a for c in hit_cites)]
         if hit_cites:
-            verdict = "Not supported"
+            verdict = "Contradicted"
             rationale = (
                 "Deterministic arithmetic/statistical verification detected a discrepancy: "
                 + "; ".join((matching_anomalies or [c.quote for c in hit_cites])[:2])
@@ -351,7 +351,7 @@ def _build_deterministic_dossier(
             q in json.dumps([p.numeric_summary for p in bundle.tabular_profiles[:6]])
             for q in mc.quantitative_values
         ):
-            verdict = "Partially supported"
+            verdict = "Cannot be assessed"
             rationale = (
                 "Claim appears in the main paper and related tabular data were loaded in sandbox; "
                 "full statistical model replication requires domain-specific scripts."
@@ -365,7 +365,7 @@ def _build_deterministic_dossier(
             )
             cites = [mc.source_citation]
         else:
-            verdict = "Partially supported" if has_data else "Cannot be assessed"
+            verdict = "Cannot be assessed" if has_data else "Cannot be assessed"
             rationale = (
                 "Source text verified verbatim in the paper; supplied data tables were profiled, "
                 "but full end-to-end statistical reproduction requires executable methods code."
@@ -577,7 +577,7 @@ async def audit_single_paper(
         "Strict Rubric Rules:\n"
         "1. `summary` MUST be 150 words or fewer.\n"
         "2. For every claim in `main_claims`, output an `evidence_check` entry with exact verdict: "
-        "'Supported', 'Partially supported', 'Not supported', or 'Cannot be assessed'.\n"
+        "'Verified', 'Contradicted', or 'Cannot be assessed'.\n"
         "3. NEVER fabricate a citation: every Citation MUST specify an exact `paper_id`, `file` from "
         "SUPPLIED_FILES, `page` (or `sheet` / `line_start`), and concise verbatim `quote` (<=140 chars) copied "
         "character-for-character from the raw text (never rewrite math subscripts/superscripts into LaTeX `_`/`^`/`{}` "
@@ -636,7 +636,7 @@ async def audit_single_paper(
         total_verified_cites += len(v_cites)
         verdict = ev.verdict
         rationale = ev.rationale
-        if not v_cites and verdict in ("Supported", "Partially supported"):
+        if not v_cites and verdict == "Verified":
             verdict = "Cannot be assessed"
             rationale = (
                 f"{rationale} [CitationGuard downgraded to 'Cannot be assessed': "

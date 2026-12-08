@@ -19,7 +19,7 @@ class AuditorSettings(BaseSettings):
         extra="ignore",
     )
 
-    auditor_mode: AuditorMode = "deterministic"
+    auditor_mode: AuditorMode = "hybrid"
 
     # Rule 6(b) compliance: web search and external retrieval are strictly disabled during judging
     allow_external_retrieval: bool = False

@@ -385,7 +385,7 @@ async def test_verdicts_follow_their_claim_after_renumbering_and_none_are_lost(t
         summary="s",
         evidence_check=[
             EvidenceCheckItem(claim_number=1, claim="Claim alpha (restated)", verdict="Cannot be assessed", rationale="r"),
-            EvidenceCheckItem(claim_number=3, claim="Claim beta (restated)", verdict="Supported", rationale="r", citations=[beta_cite]),
+            EvidenceCheckItem(claim_number=3, claim="Claim beta (restated)", verdict="Verified", rationale="r", citations=[beta_cite]),
         ],
         recommendation=Recommendation(decision="Minor revision", confidence="Medium", rationale="r"),
     )
@@ -395,7 +395,7 @@ async def test_verdicts_follow_their_claim_after_renumbering_and_none_are_lost(t
     claims = {c.number: c.claim for c in dossier.main_claims}
     verdicts = {e.claim_number: e.verdict for e in dossier.evidence_check}
     assert claims == {1: "Claim alpha", 2: "Claim beta", 3: "Claim gamma"}
-    assert verdicts == {1: "Cannot be assessed", 2: "Supported", 3: "Cannot be assessed"}
+    assert verdicts == {1: "Cannot be assessed", 2: "Verified", 3: "Cannot be assessed"}
 
 
 def _dossier(pid: str, claim: str) -> ReviewDossier:

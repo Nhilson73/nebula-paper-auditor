@@ -365,7 +365,7 @@ def _build_deterministic_dossier(
         ]
         matching_anomalies = [a for a in det.anomalies if any(c.quote in a for c in hit_cites)]
         if hit_cites:
-            verdict = "Not supported"
+            verdict = "Contradicted"
             rationale = (
                 "Deterministic arithmetic/statistical verification detected a discrepancy: "
                 + "; ".join((matching_anomalies or [c.quote for c in hit_cites])[:2])
@@ -375,10 +375,10 @@ def _build_deterministic_dossier(
             q in json.dumps([p.numeric_summary for p in bundle.tabular_profiles[:6]])
             for q in mc.quantitative_values
         ):
-            verdict = "Partially supported"
+            verdict = "Cannot be assessed"
             rationale = (
-                "Claim appears in the main paper and related tabular data were loaded in sandbox; "
-                "full statistical model replication requires domain-specific scripts."
+                "Partial check only: claim text and related tabular data were loaded in sandbox, "
+                "but full statistical model replication requires executable domain-specific scripts."
             )
             cites = [mc.source_citation]
         elif not has_data and not has_code:
@@ -389,9 +389,9 @@ def _build_deterministic_dossier(
             )
             cites = [mc.source_citation]
         else:
-            verdict = "Partially supported" if has_data else "Cannot be assessed"
+            verdict = "Cannot be assessed"
             rationale = (
-                "Source text verified verbatim in the paper; supplied data tables were profiled, "
+                "Partial check only: source text verified verbatim and supplied tables were profiled, "
                 "but full end-to-end statistical reproduction requires executable methods code."
             )
             cites = [mc.source_citation]
@@ -601,7 +601,7 @@ async def audit_single_paper(
         "Strict Rubric Rules:\n"
         "1. `summary` MUST be 150 words or fewer.\n"
         "2. For every claim in `main_claims`, output an `evidence_check` entry with exact verdict: "
-        "'Supported', 'Partially supported', 'Not supported', or 'Cannot be assessed'.\n"
+        "'Verified', 'Contradicted', or 'Cannot be assessed'.\n"
         "3. NEVER fabricate a citation: every Citation MUST specify an exact `paper_id`, `file` from "
         "SUPPLIED_FILES, `page` (or `sheet` / `line_start`), and concise verbatim `quote` (<=140 chars) copied "
         "character-for-character from the raw text (never rewrite math subscripts/superscripts into LaTeX `_`/`^`/`{}` "
@@ -609,9 +609,9 @@ async def audit_single_paper(
         "When a claim is checked against a table, cite BOTH the PDF sentence and the table file "
         "(quote copied exactly from one row or header of that file).\n"
         "4. Flag planted errors: arithmetic mismatches, invalid p-values, code bugs, or discrepancies "
-        "between computed sandbox values and paper-reported numbers -> verdict 'Not supported'.\n"
-        "5. If data/code needed to verify a claim are missing or could not run, verdict MUST be "
-        "'Cannot be assessed' (or 'Partially supported' if only partial evidence exists).\n"
+        "between computed sandbox values and paper-reported numbers -> verdict 'Contradicted'.\n"
+        "5. If data/code needed to verify a claim are missing, incomplete, or could not run, verdict MUST be "
+        "'Cannot be assessed' (when only partial evidence is verified, state clearly in the rationale what was verified and what could not be checked).\n"
         "6. Keep `documented_problems` (actual errors/bugs/contradictions found) STRICTLY SEPARATE from "
         "`missing_information` (omitted data, code, sample details, or unreported methods).\n"
         "7. Keep rationales crisp (2-3 sentences each) so JSON is complete and fast. Provide concrete "
@@ -663,7 +663,7 @@ async def audit_single_paper(
         total_verified_cites += len(v_cites)
         verdict = ev.verdict
         rationale = ev.rationale
-        if not v_cites and verdict in ("Supported", "Partially supported"):
+        if not v_cites and verdict == "Verified":
             verdict = "Cannot be assessed"
             rationale = (
                 f"{rationale} [CitationGuard downgraded to 'Cannot be assessed': "

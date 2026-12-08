@@ -146,7 +146,7 @@ async def test_end_to_end_audit_catches_planted_errors_shared_data_and_runs_cli(
         s.script_name == "data/analyze.py" and s.status == "passed" and "0.24" in s.stdout
         for s in d1.data_and_code_check.executed_scripts
     )
-    assert any(ev.verdict == "Not supported" for ev in d1.evidence_check)
+    assert any(ev.verdict == "Contradicted" for ev in d1.evidence_check)
 
     # Collection summary must detect shared data (column/ID overlap & Framingham cohort)
     assert len(summary.shared_data_studies) >= 1

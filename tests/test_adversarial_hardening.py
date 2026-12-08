@@ -541,8 +541,8 @@ def test_page_number_does_not_create_false_not_supported(tmp_path: Path):
         key: next(ev.verdict for ev in dossiers[0].evidence_check if key in ev.claim)
         for key in ("treatment significantly", "biomarker identified")
     }
-    assert verdict_of["treatment significantly"] != "Not supported"
-    assert verdict_of["biomarker identified"] == "Not supported"
+    assert verdict_of["treatment significantly"] != "Contradicted"
+    assert verdict_of["biomarker identified"] == "Contradicted"
 
 
 # ---------------------------------------------------------------- cross-paper noise
@@ -595,7 +595,7 @@ async def test_hybrid_never_fabricates_fallback_citation_and_reports_script_fail
     draft = LLMReviewDraft(
         summary="Short summary.",
         evidence_check=[
-            EvidenceCheckItem(claim_number=1, claim="AUC 0.99", verdict="Supported", rationale="r", citations=[fake_cite])
+            EvidenceCheckItem(claim_number=1, claim="AUC 0.99", verdict="Verified", rationale="r", citations=[fake_cite])
         ],
         recommendation=Recommendation(decision="Minor revision", confidence="Medium", rationale="r"),
     )

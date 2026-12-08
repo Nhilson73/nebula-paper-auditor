@@ -114,7 +114,7 @@ def render_collection_summary_markdown(
         f"# Collection Summary: {summary.collection_name}",
         "",
         f"- **Papers reviewed:** {summary.dossiers_completed} / {summary.total_papers}",
-        "- **External web search / retrieval:** `DISABLED` (Rule 6b compliant)",
+        "- **External web search / third-party assessments:** `DISABLED` (supplied folder files only; Specific Rule 5(b) compliant)",
         (
             f"- **Total runtime:** {telemetry.total_runtime_seconds:.2f}s | "
             f"**Tokens:** {telemetry.total_tokens} | **Estimated cost:** ${telemetry.estimated_cost_usd:.5f}"

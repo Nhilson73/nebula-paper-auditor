@@ -37,7 +37,7 @@ Si una tarea obliga a tocar un archivo del otro agente, dilo en la descripción 
 ## 5. Reglas técnicas no negociables
 
 1. **Aislamiento de IP:** nada de este repo importa ni copia código, ontologías o recetas de `Nebula_Origin_Intelligence` (café, cacao, vino, OriginBlok interno).
-2. **Sin búsqueda externa (Regla 6b):** `allow_external_retrieval` se queda en `False`.
+2. **Sin evaluaciones externas prohibidas (Regla específica 5.b):** no buscar ni utilizar revisiones por pares, estudios de replicación, comentarios, avisos de retractación ni reanálisis publicados externamente. `allow_external_retrieval=False` es política del proyecto (solo archivos de la carpeta entregada); lo que no pueda comprobarse se marca como `Cannot be assessed`.
 3. **Sin citas inventadas:** toda cita aprobada debe coincidir literalmente con un archivo de la colección (lo verifica `CitationGuard`).
 4. **Sandbox:** scripts y notebooks de los autores (`.py`, `.R`, `.ipynb`) se ejecutan. Como la guardia solo cubre Python, el aislamiento del código nativo (C/R) se hace en el entorno: Kaggle con Internet desactivado o un contenedor sin red.
 5. **Documentación:** todos los `.md` van en español `ES-419`, estilo manual No-Code / Low-Code. El código, los commits y los títulos de PR van en inglés.

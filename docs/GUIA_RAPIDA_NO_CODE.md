@@ -72,11 +72,10 @@ Al terminar, abre `resultados/dossiers/<nombre_del_paper>_dossier.md`. Todos los
 
 1. **Summary (Resumen):** Qué afirma el artículo en **150 palabras o menos**.
 2. **Main Claims (Afirmaciones principales):** Lista numerada con los números clave y su fuente exacta (`archivo | página | frase textual`).
-3. **Evidence Check (Verificación de evidencia):** Cada afirmación recibe un semáforo honesto:
-   - 🟢 **`Supported` (Respaldado):** Los datos o el cálculo en el sandbox confirman lo que dice el texto.
-   - 🟡 **`Partially supported` (Parcialmente respaldado):** Parte de los números se verificó, pero falta código o datos crudos para reproducir el modelo estadístico completo.
-   - 🔴 **`Not supported` (No respaldado):** Se encontró un error aritmético, un p-value imposible o una discrepancia clara entre lo recalculado y lo reportado.
-   - ⚪ **`Cannot be assessed` (No evaluable):** Faltan los datos o archivos necesarios para comprobar esa afirmación. En este caso el sistema no estima ni completa la información: la marca como no evaluable.
+3. **Evidence Check (Verificación de evidencia):** Cada afirmación recibe una de las 3 etiquetas oficiales de la rúbrica:
+   - 🟢 **`Verified` (Verificada):** Los datos, el cálculo en el sandbox o la evidencia directa del artículo confirman la afirmación.
+   - 🔴 **`Contradicted` (Contradicha):** Se encontró un error aritmético, un p-value imposible o una discrepancia clara entre lo recalculado y lo reportado.
+   - ⚪ **`Cannot be assessed` (No evaluable):** Faltan los datos o archivos necesarios para comprobar la afirmación por completo (si solo una parte pudo verificarse, se explica en la justificación qué se comprobó y qué faltó).
 4. **Data and Code Check:** Qué tablas y scripts se verificaron, qué falló y qué no se pudo ejecutar.
 5. **Reporting Gaps (Brechas de reporte):** Mantiene **estrictamente separados** los **Problemas Documentados** (errores reales o erratas detectadas) de la **Información Faltante** (archivos o métodos que no se entregaron).
 6. **Questions for the Authors:** Preguntas concretas y accionables que un revisor humano debería hacerle a los autores.

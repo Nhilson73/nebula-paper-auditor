@@ -26,22 +26,55 @@ Antes de invertir tiempo o dinero en ese estudio, conviene responder **4 pregunt
 
 No necesitas tarjeta de crédito ni cuentas pagas para empezar.
 
-### Opción A: En tu computador (3 comandos)
-Solo necesitas tener instalado **Python 3.11 o superior** (gratis en [python.org](https://www.python.org/downloads/)).
+### Opción A: En tu computador (copiar y pegar según tu sistema)
+Solo necesitas tener instalado **Python 3.11 o superior** (gratis en [python.org](https://www.python.org/downloads/); en Windows marca la casilla **"Add Python to PATH"** al instalar).
 
 1. **Descarga el proyecto** (botón verde `Code → Download ZIP` en GitHub) y descomprímelo.
-2. **Abre una terminal dentro de la carpeta del proyecto** y pega estas 3 líneas (una sola vez para instalar):
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -e .
-   ```
-   *(En Windows, la segunda línea es `.venv\Scripts\activate`.)*
-3. **Ejecuta la auditoría sobre cualquier carpeta con artículos científicos:**
-   ```bash
-   python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./resultados --mode deterministic
-   ```
-   Al terminar, los reportes quedan dentro de la carpeta `resultados/`.
+2. **Abre una terminal dentro de la carpeta del proyecto**, elige tu sistema operativo y copia/pega el bloque correspondiente:
+
+#### Linux
+```bash
+# 1) Instalar (solo la primera vez)
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+
+# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)
+python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./resultados --mode deterministic
+```
+
+#### macOS
+```zsh
+# 1) Instalar (solo la primera vez)
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+
+# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)
+python -m paper_auditor --collection /Users/tu_usuario/carpeta_de_papers --output ./resultados --mode deterministic
+```
+
+#### Windows (PowerShell)
+```powershell
+# 1) Instalar (solo la primera vez)
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e .
+
+# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)
+python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\resultados --mode deterministic
+```
+*(Si PowerShell bloquea la activación de scripts, abre **Símbolo del sistema / CMD** en su lugar y pega el siguiente bloque:)*
+
+#### Windows (Símbolo del sistema / CMD)
+```bat
+py -m venv .venv
+.venv\Scripts\activate.bat
+pip install -e .
+python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\resultados --mode deterministic
+```
+
+Al terminar, todos los reportes quedan automáticamente dentro de la carpeta `resultados/`.
 
 ### Opción B: Sin instalar nada (1 clic en Kaggle o Google Colab)
 Abre el archivo **[`notebooks/run_paper_auditor.ipynb`](../notebooks/run_paper_auditor.ipynb)** en Kaggle Notebooks o Google Colab y presiona **"Run All"**. Instala todo solo, audita los papers y te muestra los dossiers en pantalla.

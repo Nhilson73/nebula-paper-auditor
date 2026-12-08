@@ -21,7 +21,7 @@ class AuditorSettings(BaseSettings):
 
     auditor_mode: AuditorMode = "hybrid"
 
-    # Rule 6(b) compliance: web search and external retrieval are strictly disabled during judging
+    # Project policy: this build reviews supplied folder files and disables external evidence retrieval.
     allow_external_retrieval: bool = False
 
     # Hybrid model routing: ultra-fast Haiku 5.5 ($0.10/1M) for extraction/codegen + Sonnet 5 for deep review

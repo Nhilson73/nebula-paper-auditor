@@ -130,6 +130,8 @@ class RunTelemetry(BaseModel):
     output_path: str
     mode: str
     external_retrieval_enabled: bool = False
+    cited_resource_fetch_enabled: bool = False
+    cited_resources_fetched: int = 0
     models_configured: dict[str, str] = Field(default_factory=dict)
     models_actually_used: list[str] = Field(default_factory=list)
     total_papers: int

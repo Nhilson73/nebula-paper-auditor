@@ -6,8 +6,10 @@ import asyncio
 import json
 import logging
 import re
+import shutil
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -16,9 +18,11 @@ from paper_auditor.config import AuditorSettings
 from paper_auditor.ingestion.collection_loader import (
     CollectionBundle,
     PaperBundle,
+    ingest_fetched_files,
     load_collection,
     normalize_text,
 )
+from paper_auditor.ingestion.resource_fetcher import DownloaderFn, fetch_cited_resources_for_pdf
 from paper_auditor.llm.gateway import HybridLLMGateway
 from paper_auditor.pipeline.renderer import (
     render_collection_summary_markdown,
@@ -196,6 +200,12 @@ def _build_paper_context_digest(
             preview = "\n".join(tf.lines[:60])
             doc_lines.append(f"File: {tf.rel_path}\n{preview[:2000]}")
         parts.append("\n".join(doc_lines))
+
+    if bundle.fetched_resource_notes:
+        parts.append(
+            "\n=== CITED RESOURCES RETRIEVED / CHECKED (RULE 5a-ii) ===\n"
+            + "\n".join(f"- {note}" for note in bundle.fetched_resource_notes)
+        )
 
     if det.anomalies or det.verified_facts or det.executed_logs:
         det_lines = ["\n=== DETERMINISTIC SANDBOX & ARITHMETIC CHECKS ==="]
@@ -411,6 +421,7 @@ def _build_deterministic_dossier(
 
     failed_items, could_not_run = _script_outcomes(det)
     could_not_run.extend(bundle.parse_warnings)
+    could_not_run.extend(bundle.fetched_resource_unavailable)
     if not has_code:
         could_not_run.append("No analysis scripts (.py, .R, .ipynb) were provided to re-execute.")
     if bundle.other_files:
@@ -421,7 +432,9 @@ def _build_deterministic_dossier(
     doc_problems = list(det.anomalies)
     supplied_failed = [
         lg for lg in det.executed_logs
-        if lg.origin == "supplied_code" and lg.status in ("failed", "timeout", "blocked_unsafe")
+        if lg.origin == "supplied_code"
+        and not lg.script_name.startswith("fetched/")
+        and lg.status in ("failed", "timeout", "blocked_unsafe")
     ]
     if "discrepancy" in anomaly_text_blob or "invalid" in anomaly_text_blob:
         decision = "Major revision"
@@ -473,6 +486,7 @@ def _build_deterministic_dossier(
         estimated_cost_usd=0.0,
     )
 
+    restricted_missing = [u for u in bundle.fetched_resource_unavailable if "[restricted]" in u]
     return ReviewDossier(
         paper_id=bundle.paper_id,
         title=bundle.title,
@@ -481,14 +495,14 @@ def _build_deterministic_dossier(
         main_claims=claims,
         evidence_check=evidence_checks,
         data_and_code_check=DataCodeCheckResult(
-            verified=det.verified_facts,
+            verified=list(dict.fromkeys([*bundle.fetched_resource_verified, *det.verified_facts])),
             failed=failed_items,
-            could_not_run=could_not_run,
+            could_not_run=list(dict.fromkeys(could_not_run)),
             executed_scripts=det.executed_logs,
         ),
         reporting_gaps=ReportingGaps(
             documented_problems=doc_problems,
-            missing_information=det.missing_items,
+            missing_information=list(dict.fromkeys([*det.missing_items, *restricted_missing])),
         ),
         questions_for_authors=questions,
         recommendation=Recommendation(
@@ -587,6 +601,7 @@ async def audit_single_paper(
             script_name=f"{bundle.paper_id}_verify.py",
             origin="synthesized_verification",
             timeout_seconds=settings.code_timeout_seconds,
+            extra_fetched_dir=bundle.fetched_dir,
         )
         det.executed_logs.append(synth_log)
         synth_stdout = (
@@ -597,7 +612,9 @@ async def audit_single_paper(
     # PASS 2 (Claude Sonnet 5): Deep scientific audit, planted-error detection & verdict synthesis
     verify_system = (
         "You are an adversarial scientific peer reviewer for the AI Robotix Hackathon. "
-        "Use ONLY the supplied files and sandbox computation outputs. ZERO external web knowledge.\n"
+        "Use ONLY the supplied folder files, any `fetched/...` files retrieved from public datasets/code "
+        "explicitly cited by the paper itself (Rule 5a-ii), and sandbox computation outputs. "
+        "ZERO third-party reviews, commentaries, or external web knowledge (Rule 5b).\n"
         "Strict Rubric Rules:\n"
         "1. `summary` MUST be 150 words or fewer.\n"
         "2. For every claim in `main_claims`, output an `evidence_check` entry with exact verdict: "
@@ -610,10 +627,11 @@ async def audit_single_paper(
         "(quote copied exactly from one row or header of that file).\n"
         "4. Flag planted errors: arithmetic mismatches, invalid p-values, code bugs, or discrepancies "
         "between computed sandbox values and paper-reported numbers -> verdict 'Contradicted'.\n"
-        "5. If data/code needed to verify a claim are missing, incomplete, or could not run, verdict MUST be "
-        "'Cannot be assessed' (when only partial evidence is verified, state clearly in the rationale what was verified and what could not be checked).\n"
+        "5. If data/code needed to verify a claim are missing, restricted-access, incomplete, or could not run, "
+        "verdict MUST be 'Cannot be assessed' (when only partial evidence is verified, state clearly in the "
+        "rationale what was verified and what could not be checked).\n"
         "6. Keep `documented_problems` (actual errors/bugs/contradictions found) STRICTLY SEPARATE from "
-        "`missing_information` (omitted data, code, sample details, or unreported methods).\n"
+        "`missing_information` (omitted data, controlled-access portals, code, sample details, or unreported methods).\n"
         "7. Keep rationales crisp (2-3 sentences each) so JSON is complete and fast. Provide concrete "
         "`questions_for_authors` citing exact locations, and a `recommendation` "
         "('Accept', 'Minor revision', 'Major revision', or 'Reject') with confidence ('High', 'Medium', 'Low')."
@@ -693,13 +711,23 @@ async def audit_single_paper(
     summary, word_count = enforce_word_limit(draft.summary, max_words=150)
 
     # Merge deterministic anomalies so no caught planted error is ever lost
+    restricted_missing = [u for u in bundle.fetched_resource_unavailable if "[restricted]" in u]
     documented_problems = list(dict.fromkeys([*det.anomalies, *draft.documented_problems]))
-    missing_info = list(dict.fromkeys([*det.missing_items, *draft.missing_information]))
-    data_verified = list(dict.fromkeys([*det.verified_facts, *draft.data_verified]))
+    missing_info = list(dict.fromkeys([*det.missing_items, *restricted_missing, *draft.missing_information]))
+    data_verified = list(
+        dict.fromkeys([*bundle.fetched_resource_verified, *det.verified_facts, *draft.data_verified])
+    )
     det_failed, det_could_not_run = _script_outcomes(det)
     data_failed = list(dict.fromkeys([*det_failed, *draft.data_failed]))
     data_could_not_run = list(
-        dict.fromkeys([*det_could_not_run, *bundle.parse_warnings, *draft.data_could_not_run])
+        dict.fromkeys(
+            [
+                *det_could_not_run,
+                *bundle.parse_warnings,
+                *bundle.fetched_resource_unavailable,
+                *draft.data_could_not_run,
+            ]
+        )
     )
 
     sandbox_passed = sum(1 for lg in det.executed_logs if lg.status == "passed")
@@ -743,12 +771,65 @@ async def audit_single_paper(
     return dossier, total_verified_cites
 
 
+def _fetch_and_ingest_cited_resources(
+    bundle: PaperBundle,
+    staging_dir: Path,
+    cfg: AuditorSettings,
+    *,
+    downloader: DownloaderFn | None = None,
+) -> int:
+    """Rule 5(a)(ii): identify & safely retrieve public datasets/code cited by `bundle.main_pdf`."""
+    if not bundle.main_pdf:
+        return 0
+    if any(rel == "fetched" or rel.startswith("fetched/") for rel in bundle.file_hashes):
+        bundle.parse_warnings.append(
+            "Cited resources were not fetched: the supplied folder already contains a `fetched/` entry."
+        )
+        return 0
+    # Files left by an earlier run (or a resource that failed this time) must never be indexed.
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir)
+    try:
+        records = fetch_cited_resources_for_pdf(
+            bundle.main_pdf,
+            staging_dir,
+            timeout_per_request_s=cfg.cited_resource_timeout_seconds,
+            paper_budget_s=cfg.cited_resource_budget_seconds,
+            downloader=downloader,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Cited resource fetch failed for %s: %s", bundle.paper_id, exc)
+        return 0
+
+    fetched_ok = 0
+    for rec in records:
+        bundle.fetched_resource_notes.append(
+            f"[{rec.status.upper()}] {rec.kind} `{rec.identifier}` (cited p.{rec.cited_page}): {rec.note}"
+        )
+        if rec.status == "fetched":
+            fetched_ok += 1
+            bundle.fetched_resource_verified.append(
+                f"Retrieved cited {rec.kind} `{rec.identifier}` (p.{rec.cited_page}, Rule 5a-ii): "
+                f"{len(rec.local_files)} file(s) staged under `fetched/`."
+            )
+        else:
+            bundle.fetched_resource_unavailable.append(
+                f"Cited {rec.kind} `{rec.identifier}` (p.{rec.cited_page}) [{rec.status}]: {rec.note}"
+            )
+
+    if fetched_ok > 0:
+        ingest_fetched_files(bundle, staging_dir, max_pdf_pages=cfg.max_pdf_pages)
+    return fetched_ok
+
+
 async def audit_collection(
     collection_dir: Path,
     output_dir: Path,
     settings: AuditorSettings | None = None,
+    *,
+    resource_downloader: DownloaderFn | None = None,
 ) -> tuple[list[ReviewDossier], CollectionSummary, RunTelemetry]:
-    """Run full reproducible audit over a local scientific paper collection (ZERO web search)."""
+    """Run full reproducible audit over a scientific paper collection (Rule 5a-i/5a-ii, Rule 5b firewall)."""
     t_start = time.perf_counter()
     cfg = settings or AuditorSettings()
     gateway = HybridLLMGateway(cfg)
@@ -759,6 +840,25 @@ async def audit_collection(
     scripts_dir = output_dir / "reproduction_scripts"
     dossiers_dir.mkdir(parents=True, exist_ok=True)
     scripts_dir.mkdir(parents=True, exist_ok=True)
+
+    fetch_enabled = cfg.should_fetch_cited_resources()
+    total_resources_fetched = 0
+    if fetch_enabled and collection.papers:
+        fetched_root = output_dir / "_fetched_resources"
+        max_fetch_workers = min(4, max(1, len(collection.papers)))
+        with ThreadPoolExecutor(max_workers=max_fetch_workers) as pool:
+            fetched_counts = list(
+                pool.map(
+                    lambda b: _fetch_and_ingest_cited_resources(
+                        b,
+                        fetched_root / b.paper_id,
+                        cfg,
+                        downloader=resource_downloader,
+                    ),
+                    collection.papers,
+                )
+            )
+        total_resources_fetched = sum(fetched_counts)
 
     sem = asyncio.Semaphore(cfg.max_concurrency)
 
@@ -790,7 +890,12 @@ async def audit_collection(
     shared_clusters = detect_shared_data_studies(collection)
     conflicts = detect_deterministic_conflicts(dossiers)
     overview_notes = (
-        f"Audited {len(dossiers)} papers in '{collection.name}' with external retrieval strictly disabled."
+        f"Audited {len(dossiers)} papers in '{collection.name}' with third-party web search strictly disabled (Rule 5b)"
+        + (
+            f" and Rule 5(a)(ii) cited-resource retrieval enabled ({total_resources_fetched} resource(s) fetched)."
+            if fetch_enabled
+            else "."
+        )
     )
     further_evidence = [
         "Supply raw anonymized data tables and executable scripts for all papers with 'Cannot be assessed' claims.",
@@ -927,6 +1032,8 @@ async def audit_collection(
         output_path=str(output_dir),
         mode=cfg.auditor_mode,
         external_retrieval_enabled=False,
+        cited_resource_fetch_enabled=fetch_enabled,
+        cited_resources_fetched=total_resources_fetched,
         models_configured={
             "extraction": cfg.extraction_model,
             "codegen": cfg.codegen_model,

@@ -313,9 +313,24 @@ class PaperBundle:
     other_files: list[str] = field(default_factory=list)
     file_hashes: dict[str, str] = field(default_factory=dict)
     parse_warnings: list[str] = field(default_factory=list)
+    fetched_dir: Path | None = None
+    fetched_resource_notes: list[str] = field(default_factory=list)
+    fetched_resource_verified: list[str] = field(default_factory=list)
+    fetched_resource_unavailable: list[str] = field(default_factory=list)
 
     def all_rel_paths(self) -> set[str]:
         return set(self.file_hashes.keys())
+
+    def resolve_local_path(self, rel_path: str) -> Path:
+        """Resolve a bundle-relative path (including `fetched/...` staging files) safely."""
+        cleaned = rel_path.strip().lstrip("./").replace("\\", "/")
+        if cleaned.startswith("fetched/") and self.fetched_dir is not None:
+            sub = cleaned[len("fetched/") :]
+            root = self.fetched_dir.resolve()
+            candidate = (root / sub).resolve()
+            if candidate.is_relative_to(root):
+                return candidate
+        return self.folder / cleaned
 
 
 @dataclass
@@ -784,3 +799,63 @@ def load_collection(collection_dir: Path, max_pdf_pages: int = 60) -> Collection
         manifest_rows=manifest_rows,
         readme_text=readme_text,
     )
+
+
+def ingest_fetched_files(
+    bundle: PaperBundle,
+    staging_dir: Path,
+    *,
+    max_pdf_pages: int = 60,
+) -> int:
+    """Index Rule 5(a)(ii) fetched files under `fetched/...` without mutating `bundle.folder`."""
+    from paper_auditor.ingestion.resource_fetcher import is_rule_5b_blocked_name
+
+    root = staging_dir.resolve()
+    if not root.exists() or not root.is_dir():
+        return 0
+    if any(rel == "fetched" or rel.startswith("fetched/") for rel in bundle.file_hashes):
+        # `fetched/` is reserved for retrieved files: a supplied folder with that name would be
+        # overwritten in the sandbox copy and its citations checked against the downloaded files.
+        bundle.parse_warnings.append(
+            "Cited resources were not staged: the supplied folder already contains a `fetched/` entry."
+        )
+        return 0
+
+    bundle.fetched_dir = root
+    indexed = 0
+    files = sorted(
+        p
+        for p in root.rglob("*")
+        if p.is_file()
+        and not p.is_symlink()
+        and not any(part.startswith((".", "__")) for part in p.relative_to(root).parts)
+        and not is_rule_5b_blocked_name(p.relative_to(root).as_posix())
+    )
+
+    for fpath in files:
+        rel = f"fetched/{fpath.relative_to(root).as_posix()}"
+        if rel in bundle.file_hashes:
+            continue
+        ext = fpath.suffix.lower()
+        bundle.file_hashes[rel] = sha256_file(fpath)
+        indexed += 1
+
+        if ext == ".pdf":
+            try:
+                pdf_idx = parse_pdf(fpath, rel_path=rel, max_pages=max_pdf_pages)
+                bundle.supplement_pdfs.append(pdf_idx)
+                bundle.parse_warnings.extend(_pdf_warnings(pdf_idx))
+            except Exception as exc:  # noqa: BLE001
+                bundle.parse_warnings.append(f"Failed to parse fetched PDF {rel}: {exc}")
+        elif ext in _TABULAR_EXTS:
+            profs, warns = parse_tabular_file(fpath, rel)
+            bundle.tabular_profiles.extend(profs)
+            bundle.parse_warnings.extend(warns)
+        elif ext in _CODE_EXTS:
+            bundle.code_files.append(parse_code_file(fpath, rel))
+        elif ext in _TEXT_EXTS:
+            bundle.text_files.append(parse_text_file(fpath, rel))
+        else:
+            bundle.other_files.append(rel)
+
+    return indexed

@@ -18,7 +18,7 @@ Antes de invertir tiempo o dinero en ese estudio, conviene responder **4 pregunt
 3. **¿Hay correcciones, erratas o datos faltantes?** (¿El estudio publicó una fe de erratas después? ¿Falta el código para repetir el cálculo?).
 4. **¿La IA no se inventó las citas?** (¿La frase que me muestra existe literalmente en esa página del PDF?).
 
-**Nebula Paper Auditor responde automáticamente esas 4 preguntas**, trabaja **100% con los archivos que tú le entregas** (sin buscar en internet ni inventar fuentes) y te entrega un **Dossier de Revisión** fácil de leer por cada artículo.
+**Nebula Paper Auditor responde automáticamente esas 4 preguntas**: usa todos los archivos que tú le entregas en la carpeta (Regla 5.a.i) y, si un artículo viene **solo en PDF** pero cita sus propios datos públicos o código (`GitHub`, `Zenodo`, `Figshare`, `OSF`, `Dryad`, `NCBI GEO`), puede descargarlos automáticamente en una carpeta aislada para comprobarlos (Regla 5.a.ii) — **sin buscar nunca reseñas, críticas ni evaluaciones de terceros en internet** (Regla 5.b). Al final te entrega un **Dossier de Revisión** fácil de leer por cada artículo.
 
 ---
 

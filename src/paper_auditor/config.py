@@ -21,8 +21,14 @@ class AuditorSettings(BaseSettings):
 
     auditor_mode: AuditorMode = "hybrid"
 
-    # Project policy aligned with Specific Rule 5(b): review supplied folder files only, no external assessments
+    # Specific Rule 5(b): NEVER perform open web search or retrieve third-party assessments/reviews
     allow_external_retrieval: bool = False
+
+    # Specific Rule 5(a)(ii): identify & safely fetch public datasets/code/supplements cited by the paper itself
+    allow_cited_resource_fetch: bool = True
+    fetch_in_deterministic_mode: bool = False
+    cited_resource_timeout_seconds: float = Field(default=10.0, ge=2.0, le=30.0)
+    cited_resource_budget_seconds: float = Field(default=25.0, ge=5.0, le=90.0)
 
     # Hybrid model routing: ultra-fast Haiku 5.5 ($0.10/1M) for extraction/codegen + Sonnet 5 for deep review
     extraction_model: str = "anthropic/claude-haiku-5-5"
@@ -44,3 +50,10 @@ class AuditorSettings(BaseSettings):
 
     def fallback_models_list(self) -> list[str]:
         return [m.strip() for m in self.fallback_models.split(",") if m.strip()]
+
+    def should_fetch_cited_resources(self) -> bool:
+        if not self.allow_cited_resource_fetch:
+            return False
+        if self.auditor_mode == "deterministic":
+            return self.fetch_in_deterministic_mode
+        return True

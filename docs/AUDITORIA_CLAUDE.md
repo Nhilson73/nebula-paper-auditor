@@ -75,10 +75,10 @@ Solo se reportan hallazgos reproducidos. Cada uno tiene una prueba en [`tests/te
 
 **Cambio en una prueba existente:** `test_extract_cited_resources_all_connectors_and_excludes_references` (de Antigravity) esperaba `BioLab/AlphaPipeline` a partir de `Alpha-\nPipeline`. Ahora espera `BioLab/Alpha-Pipeline`, con `alt_identifier="BioLab/AlphaPipeline"` como respaldo (hallazgo 10).
 
-### Reportado sin cambio de código
+### Seguimiento integrado tras el PR #18
 
-| Severidad | Hallazgo | Sugerencia |
+| Severidad | Hallazgo | Estado |
 |---|---|---|
-| Medio | Los PDF recuperados bajo `fetched/` pasan por el escáner aritmético (fracciones, p-values, AUC). Una anomalía en la documentación de un dataset de terceros termina en `documented_problems` del paper y puede llevar a `Major revision`. | Etiquetar esas anomalías como «en recurso recuperado» o excluirlas del criterio de recomendación. |
-| Medio | Con un proxy HTTP(S) configurado, la revisión anti-rebinding se omite, porque el proxy es quien resuelve el destino. En Kaggle no hay proxy. | Si se usa proxy, que este bloquee rangos privados. |
-| Medio | En papers de menos de 3 páginas no se excluye la bibliografía, así que se pueden descargar URLs de referencias de terceros. | Aplicar la detección de `References` también en documentos cortos. |
+| Medio | Los PDF recuperados bajo `fetched/` pasaban por el escáner aritmético (fracciones, p-values, AUC). | **Resuelto (Antigravity):** el escáner regex ahora solo analiza PDFs provistos en la carpeta oficial (`sandbox.py`), cubierto por `test_fetched_pdf_not_flagged_by_blind_regex_arithmetic_scanner`. |
+| Medio | Con un proxy HTTP(S) configurado, la revisión anti-rebinding se omite porque el proxy resuelve el destino. En Kaggle no hay proxy. | **Límite operativo documentado:** en entornos con proxy corporativo, el bloqueo de rangos privados corresponde al propio proxy. |
+| Medio | En papers de menos de 3 páginas no se excluía la bibliografía. | **Resuelto (Antigravity):** `_body_pages_without_references` ahora excluye `References` desde la página 1 en documentos cortos, cubierto por `test_short_paper_excludes_references_bibliography`. |

@@ -432,3 +432,43 @@ def test_cli_fetch_resource_flags():
 
     args_off = parser.parse_args(["--collection", "/tmp/x", "--no-fetch-resources"])
     assert args_off.no_fetch_resources is True
+
+
+def test_short_paper_excludes_references_bibliography():
+    pdf_idx = _make_pdf_index(
+        [
+            (
+                1,
+                "Abstract",
+                (
+                    "Brief Report: our code is at https://github.com/OwnLab/ShortRepo.\n"
+                    "References\n"
+                    "1. Prior work: https://github.com/ThirdParty/RefOnlyRepo and GSE888888.\n"
+                ),
+            )
+        ]
+    )
+    found = extract_cited_resources(pdf_idx)
+    ids = {r.identifier for r in found}
+    assert "OwnLab/ShortRepo" in ids
+    assert "ThirdParty/RefOnlyRepo" not in ids
+    assert "GSE888888" not in ids
+
+
+def test_fetched_pdf_not_flagged_by_blind_regex_arithmetic_scanner(tmp_path: Path):
+    from paper_auditor.verification.sandbox import run_deterministic_paper_checks
+
+    paper_dir = tmp_path / "col" / "01_Clean_Paper"
+    paper_dir.mkdir(parents=True)
+    _create_pdf_file(paper_dir / "paper.pdf", ["Clean paper with 10/20 (50.0%) valid result."])
+
+    stage_dir = tmp_path / "stage"
+    stage_dir.mkdir()
+    # Third-party manual PDF inside fetched/ with a contrived fraction mismatch
+    _create_pdf_file(stage_dir / "library_manual.pdf", ["Manual note: 1/10 (95%) example typo."])
+
+    bundle = load_collection(tmp_path / "col").papers[0]
+    ingest_fetched_files(bundle, stage_dir)
+    findings = run_deterministic_paper_checks(bundle)
+    assert findings.anomalies == []
+

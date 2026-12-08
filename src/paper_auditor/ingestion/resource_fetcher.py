@@ -217,10 +217,10 @@ def _body_pages_without_references(pdf_idx: PdfDocumentIndex) -> list[tuple[int,
     """Return (page_num, section, non_reference_text) for every body page of a PDF."""
     out: list[tuple[int, str, str]] = []
     in_refs = False
-    min_ref_page = max(2, int(len(pdf_idx.pages) * 0.35))
+    min_ref_page = 1 if len(pdf_idx.pages) < 3 else max(2, int(len(pdf_idx.pages) * 0.35))
 
     for pg in pdf_idx.pages:
-        if len(pdf_idx.pages) >= 3 and pg.page >= min_ref_page:
+        if pg.page >= min_ref_page:
             kept: list[str] = []
             for line in pg.text.splitlines():
                 stripped = line.strip()

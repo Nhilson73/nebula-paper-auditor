@@ -779,8 +779,10 @@ def run_deterministic_paper_checks(
                 )
             )
 
-    # 1. Scan all PDFs (main + supplements) for planted arithmetic & statistical bound errors
-    pdfs = ([bundle.main_pdf] if bundle.main_pdf else []) + list(bundle.supplement_pdfs)
+    # 1. Scan supplied PDFs (main + supplied supplements, never fetched/ third-party docs) for arithmetic errors
+    pdfs = ([bundle.main_pdf] if bundle.main_pdf else []) + [
+        spdf for spdf in bundle.supplement_pdfs if not spdf.rel_path.startswith("fetched/")
+    ]
     for pdf in pdfs:
         for page in pdf.pages:
             # Fraction vs reported percentage check: e.g., "12/50 (35%)" -> real is 24.0%!

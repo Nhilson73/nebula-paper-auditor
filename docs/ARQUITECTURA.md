@@ -72,3 +72,8 @@ src/paper_auditor/
 
 - **`nebula-paper-auditor` (este repositorio):** Motor científico abierto y universal de verificación reproducible de artículos, datos y código (Capa 1), diseñado para democratizar el rigor científico y competir en el **AI Robotix Hackathon**.
 - **Verticales privadas de Nebula (Capa 2):** Las ontologías comerciales específicas de origen (café de especialidad, cacao fino de aroma, vino de origen y trazabilidad de finca) permanecen separadas y privadas, demostrando una arquitectura limpia y modular sin mezclar propiedad intelectual comercial con el motor científico universal.
+
+
+## 5. Configuración segura para evaluación offline
+
+La configuración predeterminada del CLI es `deterministic`: procesa los archivos locales sin llamadas a modelos alojados ni recuperación externa. El modo `hybrid` requiere acceso a APIs de modelos y debe activarse de forma explícita; no debe usarse en una evaluación que exija ejecución Kaggle sin red. El notebook de Kaggle debe fijar `MODE = "deterministic"` para mantener esta garantía, incluso si el entorno contiene secretos de API.

@@ -28,17 +28,17 @@ Este archivo lo leen **todos los agentes** (Google Antigravity, Devin, Claude Co
 
 | Responsable | Archivos |
 |---|---|
-| **Antigravity** | `notebooks/run_paper_auditor.ipynb`, cifras reales de `README.md`, `RESOURCE_POLICY.md`, `pyproject.toml`, handoffs (`docs/HANDOFF_*.md`) y el Kaggle Writeup. También puede abrir PRs en `antigravity/*` sobre `src/paper_auditor/` (prompts, routing LLM o telemetría tras corridas reales), revisando antes que no choque con un PR abierto de Devin. |
-| **Devin** | Los módulos de `src/paper_auditor/` y `tests/` que indique cada issue o handoff, y su nota de entrega (`docs/AUDITORIA_DEVIN.md` u otra similar). |
-| **Compartido (avisar en el PR)** | `docs/ARQUITECTURA.md`, `docs/GUIA_RAPIDA_NO_CODE.md`, este `AGENTS.md`. |
+| **Antigravity** | `notebooks/run_paper_auditor.ipynb`, cifras reales de `README.md`, `RESOURCE_POLICY.md`, `pyproject.toml`, y el Kaggle Writeup. También puede abrir PRs en `antigravity/*` sobre `src/paper_auditor/` (prompts, routing LLM o telemetría tras corridas reales), revisando antes que no choque con un PR abierto de otro agente. |
+| **Devin / Claude Code / Codex** | Los módulos de `src/paper_auditor/` y `tests/` asignados en cada auditoría o issue, y sus reportes (`docs/AUDITORIA_DEVIN.md`, `docs/AUDITORIA_CLAUDE.md`). |
+| **Compartido (avisar en el PR)** | `docs/ARQUITECTURA.md`, `docs/GUIA_RAPIDA_NO_CODE.md`, `docs/GLOSARIO.md`, este `AGENTS.md`. |
 
 Si una tarea obliga a tocar un archivo del otro agente, dilo en la descripción del PR.
 
 ## 5. Reglas técnicas no negociables
 
 1. **Aislamiento de IP:** nada de este repo importa ni copia código, ontologías o recetas de `Nebula_Origin_Intelligence` (café, cacao, vino, OriginBlok interno).
-2. **Reglas 5(a)(ii) y 5(b) estrictamente separadas:** nunca buscar ni utilizar evaluaciones, revisiones por pares, comentarios, avisos de retractación ni reanálisis externos de terceros (`allow_external_retrieval=False` + firewall en `resource_fetcher.py`). Sí se permite identificar y descargar de forma segura los datasets públicos, repositorios de código y suplementos citados literalmente por el propio artículo (`allow_cited_resource_fetch=True` en modo `hybrid`, con anti-SSRF y staging aislado bajo `fetched/`). Lo que sea restringido (`dbGaP`, `Synapse`, `EGA`) o no pueda comprobarse se marca como `Cannot be assessed`.
-3. **Sin citas inventadas:** toda cita aprobada debe coincidir literalmente con un archivo de la colección (lo verifica `CitationGuard`).
+2. **Reglas 5(a)(ii) y 5(b) estrictamente separadas:** nunca buscar ni utilizar evaluaciones, revisiones por pares, comentarios, avisos de retractación ni reanálisis externos de terceros (`allow_external_retrieval=False` + firewall en `resource_fetcher.py`). Sí se permite identificar y descargar de forma segura los datasets públicos, repositorios de código y suplementos citados literalmente por el propio artículo (`allow_cited_resource_fetch=True` en modo `hybrid`, con anti-SSRF, anti-DNS-rebinding y staging aislado bajo `fetched/`). Lo que sea restringido (`dbGaP`, `Synapse`, `EGA`) o no pueda comprobarse se marca como `Cannot be assessed`.
+3. **Sin citas inventadas:** toda cita aprobada debe coincidir literalmente con un archivo de la colección o recuperado bajo `fetched/` (lo verifica `CitationGuard`).
 4. **Sandbox:** scripts y notebooks de los autores (`.py`, `.R`, `.ipynb`) se ejecutan. Como la guardia solo cubre Python, el aislamiento del código nativo (C/R) se hace en el entorno: Kaggle con Internet desactivado o un contenedor sin red.
 5. **Documentación:** todos los `.md` van en español `ES-419`, estilo manual No-Code / Low-Code. El código, los commits y los títulos de PR van en inglés.
 
@@ -53,8 +53,5 @@ Ambos deben pasar. Con cada cambio de código, actualiza los `.md` que lo descri
 
 ## 7. Traspaso entre agentes
 
-- **De Antigravity a Devin:** un issue de GitHub o un `docs/HANDOFF_*.md` con el alcance, los archivos permitidos y la forma de los datos.
-- **De Devin a Antigravity:** la descripción del PR (o una nota `.md` en el PR) dice **qué se hizo, con qué prueba y qué queda pendiente** para el otro agente.
-- **Validación final:** Antigravity corre la colección real sobre el commit exacto del PR, publica las cifras en un comentario del PR y, si todo está bien, hace el *merge*.
-
-> Antes de hacer público el repositorio para la entrega en Kaggle, revisa este archivo junto con `docs/HANDOFF_*.md` y quita cualquier detalle operativo interno.
+- **Propuesta de cambios:** cada agente abre un PR en su propia rama con alcance claro, pruebas sintéticas reproducibles y resumen de qué quedó verificado.
+- **Validación final:** el integrador corre la suite completa y la validación sobre la colección de evaluación antes de hacer el *merge* a `main`.

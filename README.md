@@ -20,7 +20,7 @@ Casi todas las herramientas de IA sobre artículos científicos hacen lo mismo: 
 5. **Genera un Dossier completo por paper + un Resumen de toda la colección**, incluyendo estudios que comparten datos, hallazgos contradictorios y el puntaje de eficiencia **`EVR`** (*Evidence Value per Resource*).
 
 > **¿No programas o prefieres un manual paso a paso sin tecnicismos?**  
-> Empieza aquí: **[Guía Rápida (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)**  
+> Empieza aquí: **[Guía Rápida (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)** · **[Glosario para Principiantes](./docs/GLOSARIO.md)**  
 > O ejecútalo en 1 clic desde Kaggle / Colab: **[Notebook Reproducible (`notebooks/run_paper_auditor.ipynb`)](./notebooks/run_paper_auditor.ipynb)**
 
 ---
@@ -62,9 +62,10 @@ outputs/
 ├── reproduction_scripts/
 │   ├── <paper_id>_data_profile.py  # Script determinista de perfilado y verificación de tablas
 │   └── <paper_id>_verify.py        # Script Python reproducible generado y ejecutado en sandbox
+├── _fetched_resources/             # (Opcional) Staging aislado de datos/código citados por el paper (Regla 5a-ii; nunca modifica --collection)
 ├── COLLECTION_SUMMARY.md           # Conflictos entre papers, datos compartidos, evidencia faltante y EVR
 ├── COLLECTION_SUMMARY.json
-└── RUN_TELEMETRY.json              # Modelos reales, tiempo exacto, tokens, costo USD, CIR y EVR
+└── RUN_TELEMETRY.json              # Modelos reales, tiempo exacto, tokens, costo USD, CIR, EVR y telemetría Regla 5(a)(ii)/5(b)
 ```
 
 ---
@@ -106,7 +107,7 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 | **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **82 (9 bloqueadas)** | **90.1%** | **0** | **0.0827** | **171.64 s** (`~34.3 s/paper`) | 393,364 | **$0.620** (`~$0.12/paper`) |
 | **`deterministic`** (100% local, sin API keys) | **5 / 5** | **5 / 5** | **60 (0 bloqueadas)** | **100.0%** | **0** | **12.0000** | **46.75 s** (`~9.4 s/paper`) | 0 | **$0.000** (`$0.00/paper`) |
 
-*Nota metodológica:* bajo el `CitationGuard` endurecido (tokens completos, bloqueo de omisión de negaciones, verificación de signos de exponente y `location` generada exclusivamente por el sistema), **5/5 títulos reales fueron recuperados automáticamente**, **Meigs y Strittmatter alcanzaron `CIR = 100.0%`** y las 9 citas no literales fueron interceptadas antes de escribir los dossiers (degradando automáticamente cualquier afirmación `Verified` sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**. Adicionalmente, el sistema superó pruebas de estrés sobre **10 PDFs reales adicionales** de 6 disciplinas (fermentación agrícola, física matemática de 55 páginas, teoría de tipos homotópica y fotocopias escaneadas de 1980/1982/1995) y una **prueba en vivo PDF-only bajo Regla 5(a)(ii)** donde recuperó automáticamente un dataset público citado en GitHub, detectó una discrepancia plantada en el sandbox (`Contradicted`, `CIR 100%`), clasificó una accesión `Synapse` como restringida y bloqueó un enlace de `PubPeer` (Regla 5.b).
+*Nota metodológica:* bajo el `CitationGuard` endurecido (tokens completos, bloqueo de omisión de negaciones, verificación de signos de exponente y `location` generada exclusivamente por el sistema), **5/5 títulos reales fueron recuperados automáticamente**, **Meigs y Strittmatter alcanzaron `CIR = 100.0%`** y las 9 citas no literales fueron interceptadas antes de escribir los dossiers (degradando automáticamente cualquier afirmación `Verified` sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**. Una verificación adicional en vivo sobre `main` con el recuperador Regla 5(a)(ii) activo confirmó **0 falsos `blocked_rule_5b`**, descarga en vivo de `DmitryUlyanov/Multicore-TSNE` y clasificación restringida de `syn18485175`/`syn3157322` en `05_Mathys_2019` (`CIR = 91.5%`, `EVR prom. = 0.0873`, `$0.606` total). Adicionalmente, el sistema superó pruebas de estrés sobre **10 PDFs reales adicionales** de 6 disciplinas (fermentación agrícola, física matemática de 55 páginas, teoría de tipos homotópica y fotocopias escaneadas de 1980/1982/1995) y una **prueba en vivo PDF-only bajo Regla 5(a)(ii)** donde recuperó automáticamente un dataset público citado en GitHub, detectó una discrepancia plantada en el sandbox (`Contradicted`, `CIR 100%`), clasificó una accesión `Synapse` como restringida y bloqueó un enlace de `PubPeer` (Regla 5.b).
 
 ### Hallazgos reales que el sistema verificó computacionalmente por sí solo
 - **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata en `supplements/correction.pdf` (Tabla 2 `rs864745` y Figura 1A), verificó 6 afirmaciones contra los datos suministrados (**`CIR 100.0%`**, `EVR 0.1033`) y marcó como `Cannot be assessed` los datos individuales restringidos de Framingham.
@@ -121,8 +122,8 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 - **Licencia OSI (Regla 6.b):** publicado bajo licencia **[MIT](./LICENSE)**.
 - **Variables de entorno para los jueces:** el sistema lee automáticamente **`ANTHROPIC_API_KEY`** (ruta principal: `claude-haiku-5-5` + `claude-sonnet-5`) o **`GEMINI_API_KEY`** (respaldo automático: `gemini-3.5-flash-lite`). Si no se exporta ninguna clave, corre íntegramente en modo local determinista (`$0.00`).
-- **Recuperación de recursos citados por el paper (Regla específica 5.a.ii):** en modo `hybrid` (o con `--fetch-resources` en `deterministic`; desactivable con `--no-fetch-resources`), [`resource_fetcher.py`](./src/paper_auditor/ingestion/resource_fetcher.py) identifica datasets públicos (`GitHub`, `GitLab`, `Zenodo`, `Figshare`, `OSF`, `Dryad`, `NCBI GEO`, URLs directas de datos) y portales controlados (`dbGaP`, `Synapse`, `EGA`) citados literalmente en el cuerpo del artículo (excluyendo `References`), los descarga en un directorio temporal aislado (`fetched/`) con protección anti-SSRF (en solicitud y redirecciones) y anti-Zip/Tar-Slip, y nunca modifica `--collection`.
-- **Firewall contra evaluaciones de terceros (Regla específica 5.b):** `allow_external_retrieval = False` por diseño del proyecto; bloquea buscadores (`Google`, `Bing`, `DuckDuckGo`), plataformas de crítica/revisión (`PubPeer`, `RetractionWatch`, `Wikipedia`, `Reddit`, `Semantic Scholar`) y rutas con `retraction`, `erratum`, `corrigendum`, `commentary`, `peer-review` o `reanalysis`.
+- **Recuperación de recursos citados por el paper (Regla específica 5.a.ii):** en modo `hybrid` (o con `--fetch-resources` en `deterministic`; desactivable con `--no-fetch-resources`), [`resource_fetcher.py`](./src/paper_auditor/ingestion/resource_fetcher.py) identifica datasets públicos (`GitHub`, `GitLab`, `Zenodo`, `Figshare`, `OSF`, `Dryad`, `NCBI GEO`, URLs directas de datos) y portales controlados (`dbGaP`, `Synapse`, `EGA`) citados literalmente en el cuerpo del artículo (excluyendo `References` incluso en artículos cortos), los descarga en un directorio temporal aislado (`fetched/`, compatible con `--output` relativo) con protección anti-SSRF (`is_global` en petición, cada redirección y la IP real del socket contra *DNS rebinding*) y anti-Zip/Tar-Slip, sin modificar nunca `--collection`.
+- **Firewall contra evaluaciones de terceros (Regla específica 5.b):** `allow_external_retrieval = False` por diseño del proyecto; bloquea buscadores (`Google`, `Bing`, `DuckDuckGo`), plataformas/agregadores de crítica o revisión (`PubPeer`, `RetractionWatch`, `Wikipedia`, `Reddit`, `Semantic Scholar`, `PubMed`, `ResearchGate`, `scite`), rutas con `retraction`/`erratum`/`corrigendum`/`commentary`/`peer-review`/`reanalysis`/`expression-of-concern` (también tras decodificación URL), enlaces presentados como errata/reanálisis en el contexto de la oración y archivos con esos nombres dentro de repositorios descargados.
 
 | Componente | Modelo / Librería | Variable de entorno / Propósito |
 |---|---|---|

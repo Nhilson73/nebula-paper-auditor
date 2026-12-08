@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--mode",
         choices=["hybrid", "deterministic"],
         default=None,
-        help="Override AUDITOR_MODE (default: deterministic/offline; 'hybrid' calls hosted model APIs).",
+        help="Override AUDITOR_MODE ('hybrid' uses hosted model APIs when keys are configured; 'deterministic' runs locally without model calls).",
     )
     parser.add_argument(
         "--max-concurrency",

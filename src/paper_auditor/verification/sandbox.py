@@ -479,6 +479,7 @@ def run_python_script_in_sandbox(
     origin: str = "synthesized_verification",
     timeout_seconds: int = 30,
     rel_script_path: str | None = None,
+    extra_fetched_dir: Path | None = None,
 ) -> ExecutedScriptLog:
     """Execute a Python verification script inside a clean isolated temp copy of the paper folder.
 
@@ -504,6 +505,8 @@ def run_python_script_in_sandbox(
         else:
             work_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(paper_folder, work_dir / paper_folder.name)
+        if extra_fetched_dir is not None and extra_fetched_dir.is_dir():
+            shutil.copytree(extra_fetched_dir, work_dir / "fetched", dirs_exist_ok=True)
 
         script_path = work_dir / "_audit_verify.py"
         if rel_script_path:
@@ -569,6 +572,7 @@ def run_supplied_r_script(
     paper_folder: Path,
     rel_script_path: str,
     timeout_seconds: int = 30,
+    extra_fetched_dir: Path | None = None,
 ) -> ExecutedScriptLog:
     """Run a supplied R script if Rscript is installed; otherwise mark cleanly as skipped."""
     rscript_bin = shutil.which("Rscript")
@@ -583,7 +587,13 @@ def run_supplied_r_script(
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix="auditor_r_") as tmpdir:
         work_dir = Path(tmpdir) / "paper_work"
-        shutil.copytree(paper_folder, work_dir)
+        if paper_folder.is_dir():
+            shutil.copytree(paper_folder, work_dir)
+        else:
+            work_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(paper_folder, work_dir / paper_folder.name)
+        if extra_fetched_dir is not None and extra_fetched_dir.is_dir():
+            shutil.copytree(extra_fetched_dir, work_dir / "fetched", dirs_exist_ok=True)
         target = work_dir / rel_script_path
         home_dir = Path(tmpdir) / "home"
         home_dir.mkdir()
@@ -722,6 +732,19 @@ def _notebook_to_script(lines: list[str]) -> str:
     return "\n".join(out)
 
 
+def _is_fetched_repo_boilerplate(rel_path: str) -> bool:
+    """Skip packaging/test boilerplate inside fetched repos (still readable/citable by the auditor)."""
+    if not rel_path.startswith("fetched/"):
+        return False
+    parts = [p.lower() for p in Path(rel_path).parts]
+    fname = parts[-1]
+    if fname in {"setup.py", "conftest.py", "__init__.py", "noxfile.py", "fabfile.py"}:
+        return True
+    if fname.startswith("test_") or fname.endswith("_test.py"):
+        return True
+    return any(p in {"tests", "test", "docs", "doc", "examples", "example", "benchmarks"} for p in parts[2:-1])
+
+
 def run_deterministic_paper_checks(
     bundle: PaperBundle,
     timeout_seconds: int = 30,
@@ -729,8 +752,10 @@ def run_deterministic_paper_checks(
     """Run zero-cost deterministic arithmetic, statistical-bound, errata, data, and code checks."""
     findings = DeterministicAuditFindings()
 
-    # 0. Surface published correction / erratum PDFs explicitly (critical for Dossier Quality!)
+    # 0. Surface published correction / erratum PDFs supplied inside the official paper folder (Rule 5a-i)
     for spdf in bundle.supplement_pdfs:
+        if spdf.rel_path.startswith("fetched/"):
+            continue
         if any(tok in spdf.rel_path.lower() for tok in ("correction", "errat", "retract")):
             full_p1 = re.sub(r"\s+", " ", spdf.pages[0].text).strip() if spdf.pages else ""
             # Jump past author lists when 'Correction to:' or 'In Table' / 'In the ' begins the actual erratum body
@@ -840,7 +865,7 @@ def run_deterministic_paper_checks(
                         )
                     )
 
-    # 2. Verify supplied tabular data programmatically in sandbox
+    # 2. Verify supplied & Rule 5(a)(ii) fetched tabular data programmatically in sandbox
     if bundle.tabular_profiles:
         script = build_deterministic_data_script(bundle)
         findings.reproduction_script = script
@@ -850,12 +875,13 @@ def run_deterministic_paper_checks(
             script_name=f"{bundle.paper_id}_data_profile.py",
             origin="synthesized_verification",
             timeout_seconds=timeout_seconds,
+            extra_fetched_dir=bundle.fetched_dir,
         )
         findings.executed_logs.append(log)
         if log.status == "passed":
             findings.verified_facts.append(
                 f"Programmatically loaded and profiled {len(bundle.tabular_profiles)} tabular sheet(s)/object(s) "
-                f"across {len({p.rel_path for p in bundle.tabular_profiles})} supplied data file(s) in isolated sandbox."
+                f"across {len({p.rel_path for p in bundle.tabular_profiles})} data file(s) in isolated sandbox."
             )
             for prof in bundle.tabular_profiles[:8]:
                 findings.verified_facts.append(
@@ -868,14 +894,15 @@ def run_deterministic_paper_checks(
             )
     else:
         findings.missing_items.append(
-            "No machine-readable tabular data files (.csv, .tsv, .xlsx, .rda) were supplied in this paper folder."
+            "No machine-readable tabular data files (.csv, .tsv, .xlsx, .rda) were supplied or retrieved for this paper."
         )
 
-    # 3. Execute any supplied analysis scripts in sandbox
-    if bundle.code_files:
-        for idx, cf in enumerate(bundle.code_files):
+    # 3. Execute any supplied or fetched analysis scripts in sandbox (skip fetched packaging/test boilerplate)
+    runnable_code = [cf for cf in bundle.code_files if not _is_fetched_repo_boilerplate(cf.rel_path)]
+    if runnable_code:
+        for idx, cf in enumerate(runnable_code):
             if idx >= MAX_SUPPLIED_SCRIPTS:
-                reason = f"Not executed: per-paper limit of {MAX_SUPPLIED_SCRIPTS} supplied scripts reached."
+                reason = f"Not executed: per-paper limit of {MAX_SUPPLIED_SCRIPTS} scripts reached."
             elif cf.language in ("python", "notebook_python"):
                 reason = ""
                 log = run_python_script_in_sandbox(
@@ -885,6 +912,7 @@ def run_deterministic_paper_checks(
                     origin="supplied_code",
                     timeout_seconds=timeout_seconds,
                     rel_script_path=cf.rel_path,
+                    extra_fetched_dir=bundle.fetched_dir,
                 )
                 findings.executed_logs.append(log)
             elif cf.language == "r":
@@ -893,6 +921,7 @@ def run_deterministic_paper_checks(
                     paper_folder=bundle.folder,
                     rel_script_path=cf.rel_path,
                     timeout_seconds=timeout_seconds,
+                    extra_fetched_dir=bundle.fetched_dir,
                 )
                 findings.executed_logs.append(log)
             else:
@@ -901,9 +930,9 @@ def run_deterministic_paper_checks(
                 findings.executed_logs.append(
                     ExecutedScriptLog(script_name=cf.rel_path, origin="supplied_code", status="skipped", stderr=reason)
                 )
-    else:
+    elif not bundle.code_files:
         findings.missing_items.append(
-            "No executable analysis code (.py, .R, .ipynb) was supplied in this paper folder."
+            "No executable analysis code (.py, .R, .ipynb) was supplied or retrieved for this paper."
         )
 
     return findings

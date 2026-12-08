@@ -40,6 +40,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Max papers audited concurrently.",
     )
+    fetch_group = parser.add_mutually_exclusive_group()
+    fetch_group.add_argument(
+        "--fetch-resources",
+        action="store_true",
+        default=False,
+        help="Enable Rule 5(a)(ii) retrieval of public data/code cited by each paper (even in deterministic mode).",
+    )
+    fetch_group.add_argument(
+        "--no-fetch-resources",
+        action="store_true",
+        default=False,
+        help="Disable Rule 5(a)(ii) cited-resource retrieval (100% local supplied files only).",
+    )
     return parser
 
 
@@ -52,6 +65,14 @@ def main(argv: list[str] | None = None) -> int:
         settings = settings.model_copy(update={"auditor_mode": args.mode})
     if args.max_concurrency:
         settings = settings.model_copy(update={"max_concurrency": args.max_concurrency})
+    if args.fetch_resources:
+        settings = settings.model_copy(
+            update={"allow_cited_resource_fetch": True, "fetch_in_deterministic_mode": True}
+        )
+    elif args.no_fetch_resources:
+        settings = settings.model_copy(
+            update={"allow_cited_resource_fetch": False, "fetch_in_deterministic_mode": False}
+        )
 
     dossiers, summary, telemetry = asyncio.run(
         audit_collection(args.collection, args.output, settings=settings)

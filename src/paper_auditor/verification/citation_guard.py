@@ -259,7 +259,7 @@ def _cell_text(value) -> str:
 
 def _raw_table_rows(bundle: PaperBundle, rel_path: str, sheet_name: str = "") -> list[str]:
     """Rows of a small CSV/TSV or Excel sheet, so rows beyond the indexed sample stay quotable."""
-    path = bundle.folder / rel_path
+    path = bundle.resolve_local_path(rel_path)
     ext = path.suffix.lower()
     if ext not in (".csv", ".tsv", ".xlsx", ".xls") or not path.is_file():
         return []

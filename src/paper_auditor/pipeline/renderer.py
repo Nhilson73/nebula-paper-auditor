@@ -110,11 +110,17 @@ def render_collection_summary_markdown(
     telemetry: RunTelemetry,
 ) -> str:
     """Render COLLECTION_SUMMARY.md covering conflicts, shared data, further evidence, and telemetry."""
+    fetch_status = (
+        f"`ENABLED` ({telemetry.cited_resources_fetched} cited resource(s) fetched; Rule 5(a)(ii) compliant)"
+        if telemetry.cited_resource_fetch_enabled
+        else "`DISABLED` (local folder files only)"
+    )
     lines = [
         f"# Collection Summary: {summary.collection_name}",
         "",
         f"- **Papers reviewed:** {summary.dossiers_completed} / {summary.total_papers}",
-        "- **External web search / third-party assessments:** `DISABLED` (supplied folder files only; Specific Rule 5(b) compliant)",
+        "- **External web search / third-party assessments:** `DISABLED` (Specific Rule 5(b) firewall enforced)",
+        f"- **Paper-cited public resource retrieval:** {fetch_status}",
         (
             f"- **Total runtime:** {telemetry.total_runtime_seconds:.2f}s | "
             f"**Tokens:** {telemetry.total_tokens} | **Estimated cost:** ${telemetry.estimated_cost_usd:.5f}"

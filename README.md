@@ -11,12 +11,12 @@
 
 Casi todas las herramientas de IA sobre artículos científicos hacen lo mismo: **resumen el PDF y te dan la razón**, aunque el artículo tenga errores de cálculo, tablas inconsistentes o datos faltantes.
 
-**Nebula Paper Auditor hace lo contrario:** actúa como un **revisor científico riguroso y reproducible**. Le entregas una carpeta con artículos científicos (`.pdf`), sus tablas (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.rda` de R), suplementos y código (`.py`, `.R`, `.ipynb`), y el sistema —**sin conectarse nunca a internet ni buscar en la web**— hace 5 cosas automáticamente:
+**Nebula Paper Auditor hace lo contrario:** actúa como un **revisor científico riguroso y reproducible**. Le entregas una carpeta con artículos científicos (`.pdf`), sus tablas (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.rda` de R), suplementos y código (`.py`, `.R`, `.ipynb`) —o incluso una carpeta que contenga **solo el PDF**— y el sistema hace 5 cosas automáticamente:
 
-1. **Lee todos los documentos y datos locales** (incluidos artículos extensos de hasta 85,000 caracteres sin cortar resultados al omitir la bibliografía, títulos recuperados por tamaño de fuente, PDFs escaneados antiguos mediante OCR local 100% offline con Tesseract cuando está disponible, Excel pesados de 23 MB, `.xls` heredados y binarios `.rda` de R) registrando páginas, secciones y huellas digitales `SHA-256`.
-2. **Re-ejecuta el análisis en un laboratorio aislado (*sandbox*)**: corre el código incluido por los autores y además genera y ejecuta scripts Python reproducibles para recalcular conteos, porcentajes, pruebas estadísticas y revisar si existen erratas publicadas.
-3. **Bloquea cualquier cita inventada (`CitationGuard`)**: antes de escribir el reporte final, cada cita (`paper_id | archivo | página/hoja/línea | frase literal`) se verifica de forma determinista contra los archivos originales (preservando signos, decimales y operadores matemáticos `≤`/`⩽`/`≥`/`⩾`/`≠`). Si una frase no existe textualmente, se elimina. **0% citas inventadas.**
-4. **Distingue honestamente lo que NO se puede verificar**: si faltan los datos crudos o el código, nunca adivina ni "rellena" — marca explícitamente la afirmación como **`Cannot be assessed`** y separa los **problemas documentados** de la **información faltante**.
+1. **Lee todos los documentos locales y recupera recursos públicos citados por el propio paper (Reglas 5.a.i y 5.a.ii):** extrae el cuerpo íntegro del PDF hasta 85,000 caracteres sin cortar resultados al omitir la bibliografía, recupera títulos reales por tamaño de fuente, aplica OCR local 100% offline con Tesseract en escaneos antiguos cuando está disponible, y —si el artículo cita datasets públicos o repositorios (`GitHub`, `GitLab`, `Zenodo`, `Figshare`, `OSF`, `Dryad`, `NCBI GEO`, URLs directas de datos)— los descarga en un directorio temporal aislado (`fetched/`) con protección anti-SSRF y anti-Zip/Tar-Slip, manteniendo un **firewall duro contra búsqueda web y evaluaciones de terceros (Regla 5.b)**. Además lee Excel pesados de 23 MB, `.xls` heredados y binarios `.rda` de R registrando huellas `SHA-256`.
+2. **Re-ejecuta el análisis en un laboratorio aislado (*sandbox*):** corre el código incluido por los autores (o recuperado bajo `fetched/`) y además genera y ejecuta scripts Python reproducibles para recalcular conteos, porcentajes, pruebas estadísticas y revisar si existen erratas suministradas en la carpeta oficial (Regla 5.a.i).
+3. **Bloquea cualquier cita inventada (`CitationGuard`):** antes de escribir el reporte final, cada cita (`paper_id | archivo | página/hoja/línea | frase literal`) se verifica de forma determinista contra los archivos originales y `fetched/` (preservando signos, decimales, negaciones y operadores matemáticos `≤`/`⩽`/`≥`/`⩾`/`≠`). Si una frase no existe textualmente, se elimina. **0% citas inventadas.**
+4. **Distingue honestamente lo que NO se puede verificar:** si faltan datos crudos, el portal es de acceso controlado (`dbGaP`, `Synapse`, `EGA`) o falta código, nunca adivina ni "rellena" — marca explícitamente la afirmación como **`Cannot be assessed`** y separa los **problemas documentados** de la **información faltante**.
 5. **Genera un Dossier completo por paper + un Resumen de toda la colección**, incluyendo estudios que comparten datos, hallazgos contradictorios y el puntaje de eficiencia **`EVR`** (*Evidence Value per Resource*).
 
 > **¿No programas o prefieres un manual paso a paso sin tecnicismos?**  
@@ -46,11 +46,11 @@ pip install -e .
 # 2. (Opcional) Configurar llaves API — si omites este paso, corre 100% GRATIS ($0.00)
 cp .env.example .env
 
-# 3. Auditar cualquier colección científica con UN solo comando (solo archivos de la carpeta — Regla 5.b)
+# 3. Auditar cualquier colección científica con UN solo comando (Reglas 5.a.i, 5.a.ii y firewall 5.b)
 python -m paper_auditor --collection /ruta/a/tu_coleccion --output ./outputs
 ```
 
-*(Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`. Para evaluación en modo `hybrid`, los jueces solo deben exportar **`ANTHROPIC_API_KEY`** —modelos `claude-haiku-5-5` y `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
+*(Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`; para desactivar también la descarga de recursos citados por el paper, añade `--no-fetch-resources`, o `--fetch-resources` para activarla en modo determinista. En modo `hybrid`, los jueces solo exportan **`ANTHROPIC_API_KEY`** —modelos `claude-haiku-5-5` y `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
 
 ### Qué archivos genera automáticamente
 
@@ -99,14 +99,14 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 ## Resultados Reales Medidos sobre la Colección Oficial de 5 Papers (38 archivos, 45.32 MB)
 
-*(Medición final verificada tras PR #1–#16 — auditado adversarialmente por 4 agentes: Google Antigravity, Devin, Claude Code y ChatGPT/Codex. Incluye las 3 etiquetas oficiales confirmadas por el host —`Verified` / `Contradicted` / `Cannot be assessed`—, cuerpo PDF íntegro hasta `85k` chars, títulos por tamaño de fuente, OCR local offline opcional con Tesseract, `CitationGuard` blindado contra omisión de negaciones / signos de exponente / `location` libre, guardia PEP 578 con closure inmutable + `HOME` aislado + **137 pruebas automáticas**).*
+*(Medición final verificada tras PR #1–#17 — auditado adversarialmente por 4 agentes: Google Antigravity, Devin, Claude Code y ChatGPT/Codex. Incluye las 3 etiquetas oficiales confirmadas por el host —`Verified` / `Contradicted` / `Cannot be assessed`—, recuperación segura de recursos públicos citados por cada paper bajo Regla 5(a)(ii) con firewall duro Regla 5(b), cuerpo PDF íntegro hasta `85k` chars, títulos por tamaño de fuente, OCR local offline opcional con Tesseract, `CitationGuard` blindado contra omisión de negaciones / signos de exponente / `location` libre, guardia PEP 578 con closure inmutable + `HOME` aislado + **171 pruebas automáticas**).*
 
 | Modo | Dossiers generados | Scripts en sandbox aprobados | Citas verificadas (interceptadas por `CitationGuard`) | Integridad pre-filtro (`CIR`) | Citas fabricadas en salida | `EVR` prom. | Tiempo total (prom./paper) | Tokens | Costo real (prom./paper) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **82 (9 bloqueadas)** | **90.1%** | **0** | **0.0827** | **171.64 s** (`~34.3 s/paper`) | 393,364 | **$0.620** (`~$0.12/paper`) |
 | **`deterministic`** (100% local, sin API keys) | **5 / 5** | **5 / 5** | **60 (0 bloqueadas)** | **100.0%** | **0** | **12.0000** | **46.75 s** (`~9.4 s/paper`) | 0 | **$0.000** (`$0.00/paper`) |
 
-*Nota metodológica:* bajo el `CitationGuard` endurecido (tokens completos, bloqueo de omisión de negaciones, verificación de signos de exponente y `location` generada exclusivamente por el sistema), **5/5 títulos reales fueron recuperados automáticamente**, **Meigs y Strittmatter alcanzaron `CIR = 100.0%`** y las 9 citas no literales fueron interceptadas antes de escribir los dossiers (degradando automáticamente cualquier afirmación `Verified` sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**. Adicionalmente, el sistema superó pruebas de estrés sobre **10 PDFs reales adicionales** de 6 disciplinas (fermentación agrícola, física matemática de 55 páginas, teoría de tipos homotópica y fotocopias escaneadas de 1980/1982/1995).
+*Nota metodológica:* bajo el `CitationGuard` endurecido (tokens completos, bloqueo de omisión de negaciones, verificación de signos de exponente y `location` generada exclusivamente por el sistema), **5/5 títulos reales fueron recuperados automáticamente**, **Meigs y Strittmatter alcanzaron `CIR = 100.0%`** y las 9 citas no literales fueron interceptadas antes de escribir los dossiers (degradando automáticamente cualquier afirmación `Verified` sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**. Adicionalmente, el sistema superó pruebas de estrés sobre **10 PDFs reales adicionales** de 6 disciplinas (fermentación agrícola, física matemática de 55 páginas, teoría de tipos homotópica y fotocopias escaneadas de 1980/1982/1995) y una **prueba en vivo PDF-only bajo Regla 5(a)(ii)** donde recuperó automáticamente un dataset público citado en GitHub, detectó una discrepancia plantada en el sandbox (`Contradicted`, `CIR 100%`), clasificó una accesión `Synapse` como restringida y bloqueó un enlace de `PubPeer` (Regla 5.b).
 
 ### Hallazgos reales que el sistema verificó computacionalmente por sí solo
 - **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata en `supplements/correction.pdf` (Tabla 2 `rs864745` y Figura 1A), verificó 6 afirmaciones contra los datos suministrados (**`CIR 100.0%`**, `EVR 0.1033`) y marcó como `Cannot be assessed` los datos individuales restringidos de Framingham.
@@ -117,18 +117,19 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 ---
 
-## Modelos, Variables de Entorno, Licencia y Política de Red (Reglas 5.b y 6.b)
+## Modelos, Variables de Entorno, Licencia y Política de Red (Reglas 5.a.ii, 5.b y 6.b)
 
 - **Licencia OSI (Regla 6.b):** publicado bajo licencia **[MIT](./LICENSE)**.
 - **Variables de entorno para los jueces:** el sistema lee automáticamente **`ANTHROPIC_API_KEY`** (ruta principal: `claude-haiku-5-5` + `claude-sonnet-5`) o **`GEMINI_API_KEY`** (respaldo automático: `gemini-3.5-flash-lite`). Si no se exporta ninguna clave, corre íntegramente en modo local determinista (`$0.00`).
-- **Política de recuperación externa (Regla específica 5.b):** `allow_external_retrieval = False` por diseño del proyecto; no busca ni consulta evaluaciones, revisiones ni reanálisis externos de terceros. Toda evidencia proviene exclusivamente de la carpeta suministrada en `--collection`.
+- **Recuperación de recursos citados por el paper (Regla específica 5.a.ii):** en modo `hybrid` (o con `--fetch-resources` en `deterministic`; desactivable con `--no-fetch-resources`), [`resource_fetcher.py`](./src/paper_auditor/ingestion/resource_fetcher.py) identifica datasets públicos (`GitHub`, `GitLab`, `Zenodo`, `Figshare`, `OSF`, `Dryad`, `NCBI GEO`, URLs directas de datos) y portales controlados (`dbGaP`, `Synapse`, `EGA`) citados literalmente en el cuerpo del artículo (excluyendo `References`), los descarga en un directorio temporal aislado (`fetched/`) con protección anti-SSRF (en solicitud y redirecciones) y anti-Zip/Tar-Slip, y nunca modifica `--collection`.
+- **Firewall contra evaluaciones de terceros (Regla específica 5.b):** `allow_external_retrieval = False` por diseño del proyecto; bloquea buscadores (`Google`, `Bing`, `DuckDuckGo`), plataformas de crítica/revisión (`PubPeer`, `RetractionWatch`, `Wikipedia`, `Reddit`, `Semantic Scholar`) y rutas con `retraction`, `erratum`, `corrigendum`, `commentary`, `peer-review` o `reanalysis`.
 
 | Componente | Modelo / Librería | Variable de entorno / Propósito |
 |---|---|---|
 | Extracción rápida y síntesis de código Python | `anthropic/claude-haiku-5-5` (vía LiteLLM) | `ANTHROPIC_API_KEY` — extracción de afirmaciones y scripts reproducibles (`$0.10 / 1M` tokens de entrada) |
 | Auditoría científica profunda y síntesis de colección | `anthropic/claude-sonnet-5` (vía LiteLLM) | `ANTHROPIC_API_KEY` — crítica metodológica, veredictos `Verified/Contradicted/Cannot be assessed` (`$2.00 / 1M` tokens de entrada) |
 | Cadena de respaldo automática | `anthropic/claude-sonnet-4-6` → `gemini/gemini-3.5-flash-lite` → Motor determinista local (`$0.00`) | `ANTHROPIC_API_KEY` o `GEMINI_API_KEY` — garantiza 0 caídas y 100% de cobertura de dossiers |
-| Parseo local, OCR offline y sandbox estadístico | `PyMuPDF` (+ `Tesseract OCR` local opcional sin red), `pandas`, `python-calamine` (motor Rust), `xlrd`, `openpyxl`, `rdata`, `scipy`, `scikit-learn`, `python-docx`, `rank-bm25` | Lectura offline de PDF (incluidos escaneos), Excel/CSV/R/DOCX/código y ejecución aislada |
+| Parseo local, OCR offline, fetcher 5(a)(ii) y sandbox | `PyMuPDF` (+ `Tesseract OCR` local opcional), `resource_fetcher.py` (firewall 5b + anti-SSRF), `pandas`, `python-calamine` (Rust), `xlrd`, `openpyxl`, `rdata`, `scipy`, `scikit-learn`, `python-docx` | Lectura de PDF/escaneos, recuperación segura de datos/código citados, tablas/R y ejecución aislada |
 
 ---
 

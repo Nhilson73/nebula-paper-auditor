@@ -46,18 +46,18 @@ pip install -e .
 # 2. (Opcional) Configurar llaves API — si omites este paso, corre 100% GRATIS ($0.00)
 cp .env.example .env
 
-# 3. Auditar cualquier colección científica con UN solo comando (0 búsqueda web — Regla 6b)
+# 3. Auditar cualquier colección científica con UN solo comando (solo archivos de la carpeta — Regla 5.b)
 python -m paper_auditor --collection /ruta/a/tu_coleccion --output ./outputs
 ```
 
-*(Para forzar el modo 100% offline y gratuito `$0.00`, añade `--mode deterministic`.)*
+*(Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`. Para evaluación en modo `hybrid`, los jueces solo deben exportar **`ANTHROPIC_API_KEY`** —modelos `claude-haiku-5-5` y `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
 
 ### Qué archivos genera automáticamente
 
 ```text
 outputs/
 ├── dossiers/
-│   ├── <paper_id>_dossier.md       # Dossier oficial de 7 secciones (1 por paper, 100% garantizado)
+│   ├── <paper_id>_dossier.md       # Dossier oficial de 7 secciones (1 por paper, veredictos Verified / Contradicted / Cannot be assessed)
 │   └── <paper_id>_dossier.json     # Versión estructurada auditable por máquina
 ├── reproduction_scripts/
 │   ├── <paper_id>_data_profile.py  # Script determinista de perfilado y verificación de tablas
@@ -99,33 +99,35 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 ## Resultados Reales Medidos sobre la Colección Oficial de 5 Papers (38 archivos, 45.32 MB)
 
-*(Medición final verificada tras PR #1–#12: cuerpo PDF completo hasta `85k` chars omitiendo `References` + títulos recuperados por tamaño de fuente + `CitationGuard` estricto por tokens completos con guiones compuestos `_HYPHEN_BREAK` y desigualdades Unicode `≤`/`⩽`/`≥`/`⩾`/`≠` + OCR local 100% offline con Tesseract para escaneos + guardia PEP 578 `_RUNTIME_GUARD` + **93 pruebas automáticas**).*
+*(Medición final verificada tras PR #1–#16 — auditado adversarialmente por 4 agentes: Google Antigravity, Devin, Claude Code y ChatGPT/Codex. Incluye las 3 etiquetas oficiales confirmadas por el host —`Verified` / `Contradicted` / `Cannot be assessed`—, cuerpo PDF íntegro hasta `85k` chars, títulos por tamaño de fuente, OCR local offline opcional con Tesseract, `CitationGuard` blindado contra omisión de negaciones / signos de exponente / `location` libre, guardia PEP 578 con closure inmutable + `HOME` aislado + **137 pruebas automáticas**).*
 
-| Modo | Dossiers generados | Scripts en sandbox aprobados | Citas verificadas (interceptadas por `CitationGuard`) | Integridad pre-filtro (`CIR`) | Citas fabricadas en salida | `EVR` prom. | Tiempo total | Tokens | Costo real (USD) |
+| Modo | Dossiers generados | Scripts en sandbox aprobados | Citas verificadas (interceptadas por `CitationGuard`) | Integridad pre-filtro (`CIR`) | Citas fabricadas en salida | `EVR` prom. | Tiempo total (prom./paper) | Tokens | Costo real (prom./paper) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **96 (4 bloqueadas)** | **96.0%** | **0** | **0.0982** | **168.24 s** | 393,123 | **$0.622** (~$0.12/paper) |
-| **`deterministic`** (100% offline, sin API keys) | **5 / 5** | **5 / 5** | **60 (0 bloqueadas)** | **100.0%** | **0** | **12.0000** | **33.65 s** | 0 | **$0.000** |
+| **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **82 (9 bloqueadas)** | **90.1%** | **0** | **0.0827** | **171.64 s** (`~34.3 s/paper`) | 393,364 | **$0.620** (`~$0.12/paper`) |
+| **`deterministic`** (100% local, sin API keys) | **5 / 5** | **5 / 5** | **60 (0 bloqueadas)** | **100.0%** | **0** | **12.0000** | **46.75 s** (`~9.4 s/paper`) | 0 | **$0.000** (`$0.00/paper`) |
 
-*Nota metodológica:* bajo el `CitationGuard` estricto por tokens completos y lectura de cuerpo íntegro (`85k` chars), **5/5 títulos reales fueron recuperados automáticamente**, **3 de los 5 papers alcanzaron `CIR = 100.0%`** (Meigs, Strittmatter y Parsons) y el guardia interceptó únicamente **4 citas no literales** en toda la colección antes de escribir los dossiers (degradando automáticamente cualquier afirmación sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**. Adicionalmente, el sistema fue sometido a stress-testing sobre **10 PDFs reales adicionales** de 6 disciplinas (fermentación agrícola, física matemática de 55 páginas, teoría de tipos homotópica y fotocopias escaneadas de 1980/1982/1995).
+*Nota metodológica:* bajo el `CitationGuard` endurecido (tokens completos, bloqueo de omisión de negaciones, verificación de signos de exponente y `location` generada exclusivamente por el sistema), **5/5 títulos reales fueron recuperados automáticamente**, **Meigs y Strittmatter alcanzaron `CIR = 100.0%`** y las 9 citas no literales fueron interceptadas antes de escribir los dossiers (degradando automáticamente cualquier afirmación `Verified` sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**. Adicionalmente, el sistema superó pruebas de estrés sobre **10 PDFs reales adicionales** de 6 disciplinas (fermentación agrícola, física matemática de 55 páginas, teoría de tipos homotópica y fotocopias escaneadas de 1980/1982/1995).
 
 ### Hallazgos reales que el sistema verificó computacionalmente por sí solo
-- **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata oficial en `supplements/correction.pdf` (Tabla 2 `rs864745` `P = 4.6×10⁻⁵` y error en curvas de Figura 1A), verificó Tabla 3 y Figura 1B (**`CIR 100.0%`**, `EVR 0.1178`), y marcó los datos individuales restringidos de Framingham como no reproducibles sin datos crudos.
-- **`02_Cohen_2018_CancerSEEK` (Science):** Con detección automática de encabezados Excel (`header_row_index`) y guiones compuestos (`61-\namplicon`), procesó las 11 hojas de `supplementary_tables_S1_to_S11.xlsx` (`CIR 95.5%`, `EVR 0.0893`) y detectó la brecha crítica donde Tabla S4 omite la cohorte completa de 812 controles sanos necesaria para verificar la especificidad (`7/812`).
-- **`03_Strittmatter_1993_APOE_Alzheimers` (PNAS):** Recalculó la prueba Z de dos proporciones desde los datos del propio artículo (`0.50 ± 0.06` vs `0.16 ± 0.03`), obteniendo **`Z = 5.07`** frente al **`Z = 2.44, P = 0.014`** reportado (`Not supported`), verificó la Tabla 1 exacta (**`CIR 100.0%`**, `EVR 0.1408`) y marcó la microscopía cualitativa como `Cannot be assessed`.
-- **`04_Parsons_2008_Glioblastoma` (Science):** Cargó el objeto binario de R `data/ParsonsGBM08.rda` mediante `rdata`, verificó supervivencia `IDH1` y Tabla 2 (**`CIR 100.0%`**, `EVR 0.1097`), y detectó la discrepancia entre el texto (`22` tumores, `5` mutados en `IDH1`) y los objetos de datos suministrados (`23` muestras, `4` mutados en `IDH1`).
-- **`05_Mathys_2019_Alzheimers_Single_Cell` (Nature):** Procesó las 32 hojas de los 8 archivos Excel (incluidos `supplementary_table_02.xlsx` de 23 MB y el `.xls` heredado, `CIR 86.4%`, `EVR 0.0334`), detectó el erratum de columnas intercambiadas en Supplementary Table 2 y señaló la discrepancia no resuelta de conteos DEG (`1,031` reportados frente a `3,772` en tablas crudas).
+- **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata en `supplements/correction.pdf` (Tabla 2 `rs864745` y Figura 1A), verificó 6 afirmaciones contra los datos suministrados (**`CIR 100.0%`**, `EVR 0.1033`) y marcó como `Cannot be assessed` los datos individuales restringidos de Framingham.
+- **`02_Cohen_2018_CancerSEEK` (Science):** Con detección automática de encabezados Excel (`header_row_index`) y guiones compuestos (`61-\namplicon`), procesó las 11 hojas de `supplementary_tables_S1_to_S11.xlsx` (`EVR 0.0684`), detectó una discrepancia de denominador en Tabla S7 (`154` vs. `153` → `89.6%` frente a `90%` reportado, veredicto **`Contradicted`**) y marcó la localización y especificidad sin código del clasificador como `Cannot be assessed`.
+- **`03_Strittmatter_1993_APOE_Alzheimers` (PNAS):** Recalculó la prueba Z de dos proporciones desde los datos del artículo (`0.50 ± 0.06` vs. `0.16 ± 0.03`), obteniendo **`Z = 5.07`** frente al **`Z = 2.44, P = 0.014`** reportado (**`Contradicted`**), detectó suma de frecuencias de control igual a `0.99` y mantuvo **`CIR 100.0%`** (`EVR 0.1082`).
+- **`04_Parsons_2008_Glioblastoma` (Science):** Cargó el objeto binario de R `data/ParsonsGBM08.rda` mediante `rdata`, recalculó el conteo de mutaciones `IDH1` en el sandbox obteniendo **`4/22`** frente a **`5/22`** reportado (**`Contradicted`**, `EVR 0.0940`) y marcó las tablas suplementarias ausentes como `Cannot be assessed`.
+- **`05_Mathys_2019_Alzheimers_Single_Cell` (Nature):** Procesó las 32 hojas de los 8 archivos Excel (incluidos `supplementary_table_02.xlsx` de 23 MB y el `.xls` heredado, `EVR 0.0397`), detectó la discrepancia de sujetos (`47` vs. `48` reportados, **`Contradicted`**) y documentó la errata de columnas invertidas en Supplementary Table 2.
 
 ---
 
-## Modelos, Dependencias y Política de Red Divulgados (Reglas 6b y 6d)
+## Modelos, Variables de Entorno, Licencia y Política de Red (Reglas 5.b y 6.b)
 
-- **Búsqueda web / recuperación externa:** **DESACTIVADA permanentemente** (`allow_external_retrieval = False`). Toda evidencia proviene exclusivamente de la carpeta suministrada en `--collection`.
+- **Licencia OSI (Regla 6.b):** publicado bajo licencia **[MIT](./LICENSE)**.
+- **Variables de entorno para los jueces:** el sistema lee automáticamente **`ANTHROPIC_API_KEY`** (ruta principal: `claude-haiku-5-5` + `claude-sonnet-5`) o **`GEMINI_API_KEY`** (respaldo automático: `gemini-3.5-flash-lite`). Si no se exporta ninguna clave, corre íntegramente en modo local determinista (`$0.00`).
+- **Política de recuperación externa (Regla específica 5.b):** `allow_external_retrieval = False` por diseño del proyecto; no busca ni consulta evaluaciones, revisiones ni reanálisis externos de terceros. Toda evidencia proviene exclusivamente de la carpeta suministrada en `--collection`.
 
-| Componente | Modelo / Librería | Propósito |
+| Componente | Modelo / Librería | Variable de entorno / Propósito |
 |---|---|---|
-| Extracción rápida y síntesis de código Python | `anthropic/claude-haiku-5-5` (Anthropic API vía LiteLLM) | Extracción de afirmaciones principales y generación de scripts reproducibles (`$0.10 / 1M` tokens de entrada) |
-| Auditoría científica profunda y síntesis de colección | `anthropic/claude-sonnet-5` (Anthropic API vía LiteLLM) | Crítica metodológica, detección de errores sembrados, veredictos y recomendaciones (`$2.00 / 1M` tokens de entrada) |
-| Cadena de respaldo automática | `anthropic/claude-sonnet-4-6` → `gemini/gemini-3.5-flash-lite` → Motor determinista local (`$0.00`) | Garantiza 0 caídas y 100% de cobertura de dossiers |
+| Extracción rápida y síntesis de código Python | `anthropic/claude-haiku-5-5` (vía LiteLLM) | `ANTHROPIC_API_KEY` — extracción de afirmaciones y scripts reproducibles (`$0.10 / 1M` tokens de entrada) |
+| Auditoría científica profunda y síntesis de colección | `anthropic/claude-sonnet-5` (vía LiteLLM) | `ANTHROPIC_API_KEY` — crítica metodológica, veredictos `Verified/Contradicted/Cannot be assessed` (`$2.00 / 1M` tokens de entrada) |
+| Cadena de respaldo automática | `anthropic/claude-sonnet-4-6` → `gemini/gemini-3.5-flash-lite` → Motor determinista local (`$0.00`) | `ANTHROPIC_API_KEY` o `GEMINI_API_KEY` — garantiza 0 caídas y 100% de cobertura de dossiers |
 | Parseo local, OCR offline y sandbox estadístico | `PyMuPDF` (+ `Tesseract OCR` local opcional sin red), `pandas`, `python-calamine` (motor Rust), `xlrd`, `openpyxl`, `rdata`, `scipy`, `scikit-learn`, `python-docx`, `rank-bm25` | Lectura offline de PDF (incluidos escaneos), Excel/CSV/R/DOCX/código y ejecución aislada |
 
 ---
@@ -139,10 +141,10 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
    - En paralelo, al leer `05_Mathys_2019/data/supplementary_table_02.xlsx` (23 MB) y `supplementary_table_08.xls` con `openpyxl`, la corrida tardó **142.65 s** y falló al abrir el formato heredado `.xls`.
 2. **Causa raíz:**
    - La expresión regular de p-values ignoraba exponentes superíndices partidos por salto de línea; el parseo de Excel dependía de Python puro (`openpyxl`) en lugar de un motor nativo; y los scripts generados asumían encabezados normalizados en la fila 0.
-3. **Corrección aplicada y limitación honesta actual:**
+3. **Corrección aplicada y limitación conocida actual:**
    - Implementamos `_is_scientific_notation_pvalue` en [`sandbox.py`](./src/paper_auditor/verification/sandbox.py) con prueba de regresión en [`tests/test_auditor.py`](./tests/test_auditor.py) → **0 falsos positivos** desde v2 en adelante.
-   - Migramos el lector tabular al motor Rust **`python-calamine` + `xlrd`** con carga paralela por paper → el tiempo determinista cayó de **142.65 s a 27.03 s (5.3× más rápido)** y `.xls` ahora parsea con **0 errores**.
-   - Encapsulamos cada bloque del script sintetizado en `try/except` independientes para que una anomalía de encabezados en una hoja no detenga el resto de verificaciones, marcando honestamente lo no verificable como `Partially supported` / `Cannot be assessed`. *(Limitación abierta: libros de Excel científicos con encabezados multi-fila combinados pueden requerir normalización manual de encabezados para cobertura del 100% por subgrupo.)*
+   - Migramos el lector tabular al motor Rust **`python-calamine` + `xlrd`** con detección automática `header_row_index` y carga paralela por paper → el tiempo determinista cayó de **142.65 s a ~34–47 s (3–4× más rápido)** y `.xls` ahora parsea con **0 errores**.
+   - Encapsulamos cada bloque del script sintetizado en `try/except` independientes para que una anomalía de encabezados en una hoja no detenga el resto de verificaciones, marcando lo no verificable como `Cannot be assessed` (explicando el alcance parcial en la justificación). *(Limitación abierta: libros de Excel científicos con encabezados multi-fila combinados pueden requerir normalización manual para cobertura del 100% por subgrupo.)*
 
 ---
 
@@ -151,8 +153,9 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 - **[Guía Rápida (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)** — Empieza aquí si no programas.
 - **[Política de Recursos y Fórmula EVR](./RESOURCE_POLICY.md)** — Cómo maximizamos rigor con el menor costo posible.
 - **[Arquitectura Técnica](./docs/ARQUITECTURA.md)** — Diagrama completo, sandbox seguro e invariantes anti-alucinación.
-- **[Reglas de colaboración entre agentes (AGENTS.md)](./AGENTS.md)** — Quién hace qué (Antigravity integra y valida con Kaggle; Devin desarrolla con datos sintéticos), ramas, credenciales y traspasos.
-- **[Resultado de la Auditoría Adversarial (Devin)](./docs/AUDITORIA_DEVIN.md)** — Qué se corrigió, con qué prueba, y qué queda pendiente (coordinación Devin/Antigravity).
+- **[Licencia MIT](./LICENSE)** — Licencia OSI de uso comercial (Regla 6.b).
+- **[Reglas de colaboración entre agentes (AGENTS.md)](./AGENTS.md)** — Roles, ramas, credenciales y datos sintéticos (Antigravity, Devin, Claude Code y ChatGPT/Codex).
+- **[Auditoría Adversarial — Devin](./docs/AUDITORIA_DEVIN.md)** y **[Auditoría Adversarial — Claude Code](./docs/AUDITORIA_CLAUDE.md)** — Hallazgos reproducidos, correcciones y pruebas automáticas.
 - **[Notebook Reproducible en 1 Clic](./notebooks/run_paper_auditor.ipynb)** — Listo para ejecutar en Kaggle o Google Colab.
 
 ## Desarrollo y Pruebas Automáticas

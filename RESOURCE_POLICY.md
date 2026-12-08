@@ -5,9 +5,9 @@
 
 ---
 
-## 1. Jerarquía Obligatoria de Recursos (5 Niveles — 100% Cumplimiento Regla 6b)
+## 1. Jerarquía Obligatoria de Recursos (5 Niveles — Política sin Evaluaciones Externas, Regla 5.b)
 
-Durante la evaluación y auditoría de colecciones, **la búsqueda web y la recuperación externa están permanentemente desactivadas (`allow_external_retrieval = False`)**. Toda operación sigue esta cascada estricta de menor a mayor costo:
+En esta versión, **la búsqueda web y las evaluaciones externas están desactivadas (`allow_external_retrieval = False`)**, en línea con la Regla específica 5(b) que prohíbe usar revisiones, comentarios o reanálisis de terceros; las llamadas a APIs de modelos usan las variables de entorno suministradas por el evaluador (`ANTHROPIC_API_KEY` o `GEMINI_API_KEY`). Toda operación sigue esta cascada de menor a mayor costo:
 
 | Prioridad | Nivel de Recurso | Costo | Qué resuelve en Nebula Paper Auditor |
 |---:|---|---:|---|
@@ -44,5 +44,5 @@ EVR  =  ────────────────────────
 
 | Modo (`--mode`) | Costo medido (5 papers / 45.32 MB) | Tiempo medido | Cuándo usarlo |
 |---|---:|---:|---|
-| **`deterministic`** | **$0.000 USD** | **33.65 s** | Entornos sin API keys, escuelas/centros rurales, pruebas continuas de CI o pre-auditoría instantánea. |
-| **`hybrid`** *(recomendado)* | **$0.622 USD** | **168.24 s** | Evaluación oficial, auditoría científica completa de cuerpo íntegro con scripts Python sintetizados y revisión profunda por paper. |
+| **`deterministic`** | **$0.000 USD** (`$0.00/paper`) | **46.75 s** (`~9.4 s/paper`) | Entornos sin API keys, escuelas/centros rurales, pruebas continuas de CI o pre-auditoría instantánea. |
+| **`hybrid`** *(recomendado)* | **$0.620 USD** (`~$0.12/paper`) | **171.64 s** (`~34.3 s/paper`) | Evaluación oficial, auditoría científica completa de cuerpo íntegro con scripts Python sintetizados y revisión profunda por paper. |

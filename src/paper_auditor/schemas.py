@@ -6,13 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-# Exact verdict vocabulary required by the competition rubric
-VerdictLabel = Literal[
-    "Supported",
-    "Partially supported",
-    "Not supported",
-    "Cannot be assessed",
-]
+# Exact verdict vocabulary confirmed by competition host & rubric
+VerdictLabel = Literal["Verified", "Contradicted", "Cannot be assessed"]
 
 RecommendationLabel = Literal[
     "Accept",

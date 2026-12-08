@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Flujo Completo de Auditoría (0% Búsqueda Web — Regla 6b)
+## 1. Flujo Completo de Auditoría (sin evaluaciones externas prohibidas — Regla específica 5.b)
 
 ```mermaid
 flowchart TD
@@ -31,7 +31,7 @@ Heredados de la Capa 1 universal de **Nebula Origin Intelligence™**:
    - En tablas, la frase se busca en encabezados, filas de muestra, resúmenes e IDs indexados (y en todas las filas crudas si el archivo es pequeño: CSV ≤ 256 KB o Excel ≤ 200 filas por hoja). En código, el rango `line_start`–`line_end` debe existir completo y la cita no puede cortar un número o un nombre a la mitad (`alpha = 0.0` no vale para `alpha = 0.05`).
    - La ubicación (`location`) de una cita verificada **siempre la escribe el sistema** (`Page 3, Results`, `Sheet 'main' (…), raw row 8`, `Lines 1-40`); el texto libre del LLM nunca viaja dentro de una cita marcada como verificada.
    - Si el número de página está corrido, se reubica automáticamente a la página real verificada. Si el archivo o la frase no existen, la cita se elimina y se registra en `stripped_unverified_citations`.
-   - Si una afirmación marcada como `Supported` o `Partially supported` queda sin citas verificadas, el sistema la degrada obligatoriamente a **`Cannot be assessed`**.
+   - Si una afirmación marcada como `Verified` queda sin citas verificadas, el sistema la degrada obligatoriamente a **`Cannot be assessed`**.
    - Cada claim principal recibe un veredicto: si el LLM numeró sus claims de forma salteada o se saltó alguno, el sistema reasigna cada veredicto a su claim (por texto y luego por número) y completa los que falten con **`Cannot be assessed`**.
    - En el resumen de colección, un conflicto propuesto por el LLM solo se conserva si nombra **dos papers reales** de la colección y trae al menos una cita verificada de uno de esos dos papers.
 2. **Aislamiento total de red y seguridad del Sandbox (2 capas):**
@@ -54,7 +54,7 @@ Heredados de la Capa 1 universal de **Nebula Origin Intelligence™**:
 ```text
 src/paper_auditor/
 ├── cli.py                       # Comando único CLI: python -m paper_auditor
-├── config.py                    # Configuración Pydantic Settings (Regla 6b: allow_external_retrieval=False)
+├── config.py                    # Configuración Pydantic Settings (recuperación externa desactivada; Regla 5.b)
 ├── schemas.py                   # Contratos Pydantic v2 exactos para la rúbrica de 7 secciones + EVR/CIR
 ├── ingestion/
 │   ├── collection_loader.py     # Carga paralela: PDF (cuerpo 85k sin References, títulos por fuente, OCR offline thread-safe con _OCR_LOCK), Excel (calamine Rust), CSV/TSV, R (.rda), DOCX, código

@@ -62,3 +62,11 @@ def promote_header_row(raw: pd.DataFrame, max_scan: int = 15) -> pd.DataFrame:
     """Use the first well-filled row as header; title/note rows above the table are skipped."""
     cleaned, _idx = promote_header_row_with_index(raw, max_scan=max_scan)
     return cleaned
+
+
+def read_text_table(path, sep=None, nrows=None) -> pd.DataFrame:
+    """CSV/TSV with delimiter sniffing (`sep=None`) and a Latin-1 fallback for Excel-exported files."""
+    try:
+        return pd.read_csv(path, sep=sep, engine="python", nrows=nrows)
+    except UnicodeDecodeError:
+        return pd.read_csv(path, sep=sep, engine="python", nrows=nrows, encoding="latin-1")

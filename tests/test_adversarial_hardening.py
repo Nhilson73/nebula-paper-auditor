@@ -81,7 +81,7 @@ def test_ast_guard_allows_common_scientific_calls():
             "network",
         ),
         ("print(open('/etc/passwd').read())", "read outside sandbox"),
-        ("import pathlib\nprint(list(pathlib.Path.home().iterdir()))", "outside sandbox"),
+        ("import pathlib\nprint(list(pathlib.Path('/').iterdir()))", "outside sandbox"),
         ("import os\nprint(open(f'/proc/{os.getppid()}/environ').read())", "read outside sandbox"),
     ],
 )

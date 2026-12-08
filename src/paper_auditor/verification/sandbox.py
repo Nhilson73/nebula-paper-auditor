@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import ast
+import functools
 import inspect
 import os
 import re
 import shutil
+import site
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -70,151 +73,376 @@ _BLOCKED_ATTR_CALLS = {
     "killpg",
 }
 
-_SECRET_ENV_MARKERS = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH")
+_SECRET_ENV_MARKERS = (
+    "KEY",
+    "TOKEN",
+    "SECRET",
+    "PASS",
+    "CREDENTIAL",
+    "CREDS",
+    "AUTH",
+    "PRIVATE",
+    "COOKIE",
+    "SESSION",
+    "DSN",
+    "DATABASE_URL",
+    "CONNECTION_STRING",
+)
+_SECRET_ENV_PREFIXES = ("KAGGLE_",)
+_SECRET_ENV_SUFFIXES = ("_PROXY", "_PAT")
+_URL_WITH_PASSWORD_RE = re.compile(r"://[^/\s:@]+:[^/\s@]+@")
 
 
 def _scrubbed_env() -> dict[str, str]:
-    """Copy of os.environ without proxies, API keys, tokens, or other credentials."""
+    """Copy of os.environ without proxies, API keys, tokens, Kaggle settings, or other credentials."""
     env: dict[str, str] = {}
     for k, v in os.environ.items():
         up = k.upper()
-        if up.endswith("_PROXY") or any(marker in up for marker in _SECRET_ENV_MARKERS):
+        if (
+            up.endswith(_SECRET_ENV_SUFFIXES)
+            or up.startswith(_SECRET_ENV_PREFIXES)
+            or any(marker in up for marker in _SECRET_ENV_MARKERS)
+            or _URL_WITH_PASSWORD_RE.search(v)
+        ):
             continue
         env[k] = v
     env["PYTHONIOENCODING"] = "utf-8"
     return env
 
 
+@functools.lru_cache(maxsize=1)
+def _r_user_library() -> str:
+    """The R user library of the real HOME, so R packages still load once HOME is swapped."""
+    rscript_bin = shutil.which("Rscript")
+    if not rscript_bin:
+        return ""
+    try:
+        out = subprocess.run(
+            [rscript_bin, "-e", 'cat(Sys.getenv("R_LIBS_USER"))'],
+            env=_scrubbed_env(),
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip()
+
+
+def _isolated_env(home_dir: Path, *, for_r: bool = False) -> dict[str, str]:
+    """Scrubbed env whose HOME is a throwaway folder (~/.kaggle, ~/.ssh, ~/.Renviron stay unreachable).
+
+    The real user site-packages / R user library stay importable through explicit settings.
+    """
+    env = _scrubbed_env()
+    if "PYTHONUSERBASE" not in env:
+        env["PYTHONUSERBASE"] = site.getuserbase()
+    if for_r and "R_LIBS_USER" not in env and _r_user_library():
+        env["R_LIBS_USER"] = _r_user_library()
+    for var in ("HOME", "USERPROFILE", "R_USER"):
+        env[var] = str(home_dir)
+    env.pop("KAGGLE_CONFIG_DIR", None)
+    return env
+
+
 # Runtime guard (PEP 578 audit hook) installed before the audited script runs. It is the real
 # enforcement layer: the AST check above is only a fast first filter that obfuscation can evade.
-_RUNTIME_GUARD = r'''
+# PEP 578 hooks are not a hard sandbox (memory corruption via ctypes or thread races can still beat
+# them), so the offline/ephemeral environment stays the outer boundary; the hook closes every
+# deterministic bypass we know of: it keeps no mutable state the script can reach, binds the C
+# primitives it needs before the script runs (patching os.path/builtins changes nothing), coerces
+# str/bytes/int subclasses to exact values, and resolves symlinks itself.
+_RUNTIME_GUARD = r"""
 import os
 import runpy
 import sys
 
-_WORK = os.path.normcase(os.path.realpath(sys.argv[1]))
-_SCRATCH = os.path.normcase(os.path.realpath(sys.argv[2]))
-_SCRIPT = sys.argv[3]
-_WRITE_ROOTS = (_WORK, _SCRATCH)
-_READ_ROOTS = tuple(
-    {
-        os.path.normcase(os.path.realpath(p))
-        for p in (
-            _WORK,
-            _SCRATCH,
-            sys.prefix,
-            sys.base_prefix,
-            sys.exec_prefix,
-            *[q for q in sys.path if q],
-            "/usr",
-            "/lib",
-            "/lib64",
-            "/sys",
-            "/dev",
-            "/etc",
-        )
+
+def _install(work_arg, scratch_arg):
+    import gc
+    import pathlib
+    import subprocess
+
+    import _imp
+    import _posixsubprocess
+
+    _lstat, _stat, _readlink, _getcwd, _fspath = os.lstat, os.stat, os.readlink, os.getcwd, os.fspath
+    _type, _issubclass, _str, _bytes, _int = type, issubclass, str, bytes, int
+    _len, _tuple, _frozenset, _any, _repr = len, tuple, frozenset, any, repr
+    _item = tuple.__getitem__  # os.stat_result is patchable; its tuple storage is not
+    _PermissionError, _OSError, _RecursionError = PermissionError, OSError, RecursionError
+    _join_str, _join_bytes = "".join, b"".join
+    _str_contains, _int_and = str.__contains__, int.__and__
+    _gc_isenabled, _gc_disable, _gc_enable = gc.isenabled, gc.disable, gc.enable
+    _fsenc = sys.getfilesystemencoding()
+    _posix = os.sep == "/"
+    _realpath_nt = os.path.realpath
+    _path_types = _frozenset(
+        {pathlib.PurePosixPath, pathlib.PosixPath, pathlib.PureWindowsPath, pathlib.WindowsPath}
+    )
+    _purepath_fspath, _purepath_str = pathlib.PurePath.__fspath__, pathlib.PurePath.__str__
+    _purepath_cached = pathlib.PurePath.__dict__.get("_str")
+    _dir_entry, _dir_entry_fspath = os.DirEntry, os.DirEntry.__fspath__
+
+    def _blocked(*_a, **_k):
+        raise _PermissionError("sandbox: process/native execution blocked (_posixsubprocess.fork_exec)")
+
+    # fork_exec raises no audit event of its own: replace every reachable reference to it.
+    _posixsubprocess.fork_exec = _blocked
+    subprocess._fork_exec = _blocked
+    _create_builtin, _create_dynamic = _imp.create_builtin, _imp.create_dynamic
+    _no_reload = _frozenset({"_posixsubprocess", "_signal"})
+
+    class _Spec:
+        __slots__ = ("name", "origin")
+
+    def _fixed_spec(spec):
+        fixed = _Spec()
+        fixed.name = _join_str((spec.name,))
+        origin = getattr(spec, "origin", None)
+        fixed.origin = None if origin is None else _join_str((origin,))
+        if fixed.name in _no_reload:
+            raise _PermissionError(f"sandbox: re-creating {fixed.name} is blocked")
+        return fixed
+
+    def _safe_create_builtin(spec):
+        return _create_builtin(_fixed_spec(spec))
+
+    def _safe_create_dynamic(spec, file=None):
+        fixed = _fixed_spec(spec)
+        return _create_dynamic(fixed) if file is None else _create_dynamic(fixed, file)
+
+    _imp.create_builtin = _safe_create_builtin
+    _imp.create_dynamic = _safe_create_dynamic
+
+    def _text(value):
+        # Exact str of a path argument without running any code the script controls: subclasses,
+        # patched pathlib/DirEntry methods and custom __fspath__ objects are refused or coerced.
+        kind = _type(value)
+        if kind is _str:
+            return value
+        if kind is _bytes:
+            return value.decode(_fsenc, "surrogateescape")
+        if kind in _path_types:
+            if kind.__fspath__ is not _purepath_fspath or kind.__str__ is not _purepath_str:
+                raise _PermissionError("sandbox: patched pathlib path blocked")
+            if _purepath_cached is None:
+                return _text(_purepath_fspath(value))
+            try:
+                return _text(_purepath_cached.__get__(value))  # cached by the call being audited
+            except AttributeError:
+                raise _PermissionError("sandbox: unresolved pathlib path blocked") from None
+        if kind is _dir_entry:
+            if kind.__fspath__ is not _dir_entry_fspath:
+                raise _PermissionError("sandbox: patched DirEntry blocked")
+            return _text(_dir_entry_fspath(value))
+        if _issubclass(kind, _str):
+            return _join_str((value,))
+        if _issubclass(kind, _bytes):
+            return _join_bytes((value,)).decode(_fsenc, "surrogateescape")
+        raise _PermissionError("sandbox: unsupported path argument type")
+
+    def _show(value):
+        kind = _type(value)
+        return _repr(value) if kind is _str or kind is _bytes or kind is _int else "<path object>"
+
+    def _real(path):
+        # Absolute path with every symlink resolved (posixpath.realpath, minus anything patchable).
+        if not _posix:
+            return os.path.normcase(_realpath_nt(path))
+        if not path.startswith("/"):
+            path = _getcwd() + "/" + path
+        pending = path.split("/")[::-1]
+        parts = []
+        hops = 0
+        while pending:
+            name = pending.pop()
+            if name == "" or name == ".":
+                continue
+            if name == "..":
+                if parts:
+                    parts.pop()
+                continue
+            candidate = "/" + "/".join(parts + [name])
+            try:
+                mode = _item(_lstat(candidate), 0)
+            except (_OSError, ValueError):
+                parts.append(name)
+                continue
+            if _int_and(mode, 0o170000) != 0o120000:
+                parts.append(name)
+                continue
+            hops += 1
+            if hops > 40:
+                raise _PermissionError("sandbox: symlink loop blocked")
+            target = _readlink(candidate)
+            if target.startswith("/"):
+                parts = []
+            pending.extend(target.split("/")[::-1])
+        return "/" + "/".join(parts)
+
+    def _under(full, root):
+        return full == root or full.startswith(root.rstrip("/") + "/") or root == "/"
+
+    work, scratch = _real(_text(work_arg)), _real(_text(scratch_arg))
+    write_roots = _tuple({work, scratch})
+    read_roots = _tuple(
+        {
+            _real(_text(p))
+            for p in (
+                work,
+                scratch,
+                sys.prefix,
+                sys.base_prefix,
+                sys.exec_prefix,
+                *[q for q in sys.path if q],
+                "/usr",
+                "/lib",
+                "/lib64",
+                "/sys",
+                "/dev",
+                "/etc",
+            )
+        }
+    )
+    own_proc = _tuple({_real("/proc/self"), _real("/proc/thread-self")})
+    deny_names = _frozenset(
+        {"passwd", "shadow", "gshadow", "group", "sudoers", "master.passwd", ".env", ".netrc", "kaggle.json"}
+    )
+    write_flags = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+    net_events = _frozenset(
+        {
+            "socket.connect",
+            "socket.bind",
+            "socket.sendto",
+            "socket.sendmsg",
+            "socket.getaddrinfo",
+            "socket.gethostbyname",
+            "socket.gethostbyaddr",
+        }
+    )
+    proc_prefixes = ("subprocess.", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "pty.")
+    proc_events = _frozenset({"os.system", "os.kill", "os.killpg", "os.startfile", "os.pidfd_open"})
+    # Reaching the hook's own objects (gc, other threads' frames, tracers) or raw memory is blocked.
+    introspection_events = _frozenset(
+        {
+            "gc.get_objects",
+            "gc.get_referrers",
+            "gc.get_referents",
+            "sys._current_frames",
+            "sys._current_exceptions",
+            "sys.settrace",
+            "sys.setprofile",
+            "ctypes.cdata",
+        }
+    )
+    native_symbols = _frozenset(
+        {
+            "system", "popen", "execl", "execle", "execlp", "execv", "execve", "execvp", "execvpe",
+            "execveat", "fexecve", "fork", "vfork", "_Fork", "clone", "clone3", "posix_spawn",
+            "posix_spawnp", "syscall", "dlopen", "dlmopen", "dlsym", "dlvsym", "mprotect",
+            "PyRun_SimpleString", "PyRun_SimpleStringFlags", "PyRun_String", "PyRun_StringFlags",
+            "Py_Main", "Py_RunMain", "PyImport_ImportModule", "PySys_AddAuditHook",
+            "_PySys_ClearAuditHooks",
+        }
+    )
+    fs_mutations = {
+        "os.remove": 1,
+        "os.mkdir": 1,
+        "os.utime": 1,
+        "os.rmdir": 1,
+        "os.rename": 2,
+        "os.replace": 2,
+        "os.link": 2,
+        "os.symlink": 2,
+        "os.truncate": 1,
+        "os.chmod": 1,
+        "os.chown": 1,
+        "shutil.rmtree": 1,
+        "shutil.move": 2,
+        "shutil.copyfile": 2,
     }
-)
-_DENY_NAMES = {"passwd", "shadow", "gshadow", "group", "sudoers", "master.passwd", ".env", ".netrc"}
-_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
-_NET_EVENTS = {
-    "socket.connect",
-    "socket.bind",
-    "socket.sendto",
-    "socket.sendmsg",
-    "socket.getaddrinfo",
-    "socket.gethostbyname",
-    "socket.gethostbyaddr",
-}
-_PROC_PREFIXES = ("subprocess.", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "pty.")
-_PROC_EVENTS = {"os.system", "os.kill", "os.killpg", "os.startfile"}
-_FS_MUTATIONS = {
-    "os.remove": 1,
-    "os.mkdir": 1,
-    "os.utime": 1,
-    "os.rmdir": 1,
-    "os.rename": 2,
-    "os.replace": 2,
-    "os.link": 2,
-    "os.symlink": 2,
-    "os.truncate": 1,
-    "os.chmod": 1,
-    "os.chown": 1,
-    "shutil.rmtree": 1,
-    "shutil.move": 2,
-    "shutil.copyfile": 2,
-}
-_busy = False
 
+    def _within(path, roots):
+        if _issubclass(_type(path), _int):
+            return True  # file descriptors were checked when they were opened
+        full = _real(_text(path))
+        if full.rsplit("/", 1)[-1] in deny_names or "/ssh" in full or "/.ssh" in full:
+            return False
+        if _under(full, "/proc"):
+            # Only this interpreter's own /proc entries (never the parent auditor's environ/memory).
+            rest = full[len("/proc") :].strip("/").split("/")[0]
+            return not rest.isdigit() or _any(_under(full, own) for own in own_proc)
+        return _any(_under(full, r) for r in roots)
 
-_OWN_PROC = (os.path.realpath("/proc/self"), os.path.realpath("/proc/thread-self"))
+    def _is_dir(path):
+        try:
+            return _int_and(_item(_stat(_real(_text(path))), 0), 0o170000) == 0o040000
+        except (_OSError, ValueError):
+            return False
 
-
-def _resolve(path):
-    if isinstance(path, bytes):
-        path = os.fsdecode(path)
-    return os.path.normcase(os.path.realpath(os.path.join(os.getcwd(), os.fspath(path))))
-
-
-def _under(full, root):
-    return full == root or full.startswith(root.rstrip(os.sep) + os.sep)
-
-
-def _within(path, roots):
-    if isinstance(path, int):
-        return True
-    full = _resolve(path)
-    if os.path.basename(full) in _DENY_NAMES or os.sep + "ssh" in full:
-        return False
-    if _under(full, "/proc"):
-        # Only this interpreter's own /proc entries (never the parent auditor's environ/memory).
-        rest = full[len("/proc") :].strip(os.sep).split(os.sep)[0]
-        return not rest.isdigit() or any(_under(full, own) for own in _OWN_PROC)
-    return any(_under(full, r) for r in roots)
-
-
-def _guard(event, args):
-    global _busy
-    if _busy:
-        return
-    _busy = True
-    try:
-        if event in _NET_EVENTS:
-            raise PermissionError(f"sandbox: network access blocked ({event})")
-        if event in _PROC_EVENTS or event.startswith(_PROC_PREFIXES):
-            raise PermissionError(f"sandbox: process/native execution blocked ({event})")
+    def _check(event, args):
+        if event in net_events:
+            raise _PermissionError(f"sandbox: network access blocked ({event})")
+        if event in proc_events or event.startswith(proc_prefixes):
+            raise _PermissionError(f"sandbox: process/native execution blocked ({event})")
+        if event in introspection_events:
+            raise _PermissionError(f"sandbox: introspection/raw memory access blocked ({event})")
+        if event in ("ctypes.dlsym", "ctypes.dlsym/handle") and _len(args) > 1:
+            name = args[1]
+            if _issubclass(_type(name), _str) and _join_str((name,)) in native_symbols:
+                raise _PermissionError(f"sandbox: native symbol blocked ({_show(_join_str((name,)))})")
+            return
+        if event == "import" and args and (_type(args[0]) is _str) and args[0] in _no_reload:
+            raise _PermissionError(f"sandbox: re-importing {args[0]} is blocked")
         if event == "open" and args and args[0] is not None:
-            mode = args[1] if len(args) > 1 and isinstance(args[1], str) else ""
-            flags = args[2] if len(args) > 2 and isinstance(args[2], int) else 0
-            writing = any(ch in mode for ch in "wax+") or bool(flags & _WRITE_FLAGS)
+            mode = _join_str((args[1],)) if _len(args) > 1 and _issubclass(_type(args[1]), _str) else ""
+            flags = args[2] if _len(args) > 2 and _issubclass(_type(args[2]), _int) else 0
+            writing = _any(_str_contains(mode, ch) for ch in "wax+") or _int_and(flags, write_flags) != 0
             if (
                 not writing
-                and not isinstance(args[0], int)
-                and os.path.isdir(_resolve(args[0]))
-                and not _within(args[0], _WRITE_ROOTS)
+                and not _issubclass(_type(args[0]), _int)
+                and _is_dir(args[0])
+                and not _within(args[0], write_roots)
             ):
                 # A directory fd outside the sandbox would let dir_fd= calls escape the path checks.
-                raise PermissionError(f"sandbox: directory handle outside sandbox blocked ({args[0]!r})")
-            if writing and not _within(args[0], _WRITE_ROOTS):
-                raise PermissionError(f"sandbox: write outside sandbox blocked ({args[0]!r})")
-            if not writing and not _within(args[0], _READ_ROOTS):
-                raise PermissionError(f"sandbox: read outside sandbox blocked ({args[0]!r})")
+                raise _PermissionError(f"sandbox: directory handle outside sandbox blocked ({_show(args[0])})")
+            if writing and not _within(args[0], write_roots):
+                raise _PermissionError(f"sandbox: write outside sandbox blocked ({_show(args[0])})")
+            if not writing and not _within(args[0], read_roots):
+                raise _PermissionError(f"sandbox: read outside sandbox blocked ({_show(args[0])})")
         elif event in ("os.listdir", "os.scandir") and args and args[0] is not None:
-            if not _within(args[0], _READ_ROOTS):
-                raise PermissionError(f"sandbox: listing outside sandbox blocked ({args[0]!r})")
-        elif event in _FS_MUTATIONS:
-            for target in args[: _FS_MUTATIONS[event]]:
-                if target is not None and not _within(target, _WRITE_ROOTS):
-                    raise PermissionError(f"sandbox: {event} outside sandbox blocked ({target!r})")
-    finally:
-        _busy = False
+            if not _within(args[0], read_roots):
+                raise _PermissionError(f"sandbox: listing outside sandbox blocked ({_show(args[0])})")
+        elif event in fs_mutations:
+            for target in args[: fs_mutations[event]]:
+                if target is not None and not _within(target, write_roots):
+                    raise _PermissionError(f"sandbox: {event} outside sandbox blocked ({_show(target)})")
+
+    def _guard(event, args):
+        # No re-entrancy flag: the primitives above raise no audit events, so nothing is skipped.
+        # Cyclic GC is paused so no finalizer of the script runs inside the hook.
+        was_enabled = _gc_isenabled()
+        _gc_disable()
+        try:
+            _check(event, args)
+        except _RecursionError:
+            raise _PermissionError(f"sandbox: {event} blocked (recursion)") from None
+        finally:
+            if was_enabled:
+                _gc_enable()
+
+    sys.addaudithook(_guard)
 
 
-sys.addaudithook(_guard)
-sys.argv = [_SCRIPT]
-sys.path.insert(0, os.path.dirname(os.path.abspath(_SCRIPT)))
-runpy.run_path(_SCRIPT, run_name="__main__")
-'''
+_script = sys.argv[3]
+_install(sys.argv[1], sys.argv[2])
+del _install
+sys.argv = [_script]
+sys.path.insert(0, os.path.dirname(os.path.abspath(_script)))
+runpy.run_path(_script, run_name="__main__")
+"""
 
 
 def check_python_code_safety(code: str) -> tuple[bool, str]:
@@ -250,8 +478,14 @@ def run_python_script_in_sandbox(
     script_name: str,
     origin: str = "synthesized_verification",
     timeout_seconds: int = 30,
+    rel_script_path: str | None = None,
 ) -> ExecutedScriptLog:
-    """Execute a Python verification script inside a clean isolated temp copy of the paper folder."""
+    """Execute a Python verification script inside a clean isolated temp copy of the paper folder.
+
+    Supplied scripts (`rel_script_path`) run from their own folder with their real `__file__`, like
+    `run_supplied_r_script` and Jupyter do; if a script in a subfolder fails because a relative file is
+    missing, it is retried once from the paper root (scripts written for `python code/x.py`).
+    """
     is_safe, reason = check_python_code_safety(script_code)
     if not is_safe:
         return ExecutedScriptLog(
@@ -272,28 +506,43 @@ def run_python_script_in_sandbox(
             shutil.copy2(paper_folder, work_dir / paper_folder.name)
 
         script_path = work_dir / "_audit_verify.py"
+        if rel_script_path:
+            rel = Path(rel_script_path)
+            script_path = work_dir / rel.parent / (
+                rel.name if rel.suffix.lower() == ".py" else f"_notebook_{rel.stem}.py"
+            )
+        script_path.parent.mkdir(parents=True, exist_ok=True)
         script_path.write_text(script_code, encoding="utf-8")
         scratch_dir = tmp_path / "scratch"
         scratch_dir.mkdir()
+        home_dir = scratch_dir / "home"
+        home_dir.mkdir()
         guard_path = tmp_path / "_sandbox_guard.py"
         guard_path.write_text(_RUNTIME_GUARD, encoding="utf-8")
 
-        safe_env = _scrubbed_env()
+        safe_env = _isolated_env(home_dir)
         safe_env["PYTHONDONTWRITEBYTECODE"] = "1"
         safe_env["MPLCONFIGDIR"] = str(scratch_dir)
         for tmp_var in ("TMPDIR", "TEMP", "TMP"):
             safe_env[tmp_var] = str(scratch_dir)
 
+        cwds = [script_path.parent]
+        if script_path.parent != work_dir and rel_script_path and rel_script_path.lower().endswith(".py"):
+            cwds.append(work_dir)
         try:
-            proc = subprocess.run(
-                [sys.executable, str(guard_path), str(work_dir), str(scratch_dir), str(script_path)],
-                cwd=str(work_dir),
-                env=safe_env,
-                capture_output=True,
-                text=True,
-                timeout=timeout_seconds,
-                check=False,
-            )
+            for attempt, cwd in enumerate(cwds):
+                proc = subprocess.run(
+                    [sys.executable, str(guard_path), str(work_dir), str(scratch_dir), str(script_path)],
+                    cwd=str(cwd),
+                    env=safe_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=max(1, timeout_seconds - (time.perf_counter() - t0)),
+                    check=False,
+                )
+                missing_file = proc.returncode != 0 and "FileNotFoundError" in proc.stderr
+                if not missing_file or attempt == len(cwds) - 1:
+                    break
             elapsed = round(time.perf_counter() - t0, 3)
             return ExecutedScriptLog(
                 script_name=script_name,
@@ -336,11 +585,13 @@ def run_supplied_r_script(
         work_dir = Path(tmpdir) / "paper_work"
         shutil.copytree(paper_folder, work_dir)
         target = work_dir / rel_script_path
+        home_dir = Path(tmpdir) / "home"
+        home_dir.mkdir()
         try:
             proc = subprocess.run(
                 [rscript_bin, str(target)],
                 cwd=str(target.parent),
-                env=_scrubbed_env(),
+                env=_isolated_env(home_dir, for_r=True),
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,
@@ -364,6 +615,9 @@ def run_supplied_r_script(
                 runtime_seconds=round(time.perf_counter() - t0, 3),
                 stderr=f"Rscript exceeded {timeout_seconds}s timeout.",
             )
+
+
+MAX_SUPPLIED_SCRIPTS = 6
 
 
 @dataclass
@@ -407,40 +661,45 @@ def build_deterministic_data_script(bundle: PaperBundle) -> str:
     for rel in seen_files[:12]:
         ext = Path(rel).suffix.lower()
         safe_rel = rel.replace("\\", "/")
-        lines.append(f"p = Path({safe_rel!r})")
-        lines.append("if p.exists():")
+        block: list[str] = []
+        block.append(f"p = Path({safe_rel!r})")
+        block.append("if p.exists():")
         if ext in (".csv", ".tsv"):
-            sep = r"\t" if ext == ".tsv" else ","
-            lines.append(f"    df = pd.read_csv(p, sep={sep!r}, engine='python')")
-            lines.append(
+            sep = "\t" if ext == ".tsv" else None
+            block.append(f"    df = read_text_table(p, sep={sep!r})")
+            block.append(
                 f"    report[{safe_rel!r}] = {{'rows': int(len(df)), 'cols': int(len(df.columns)), "
                 "'missing_cells': int(df.isna().sum().sum()), "
                 "'numeric_means': {c: round(float(pd.to_numeric(df[c], errors='coerce').mean()), 4) "
                 "for c in df.columns[:15] if pd.to_numeric(df[c], errors='coerce').notna().sum() >= 2}}"
             )
         elif ext in (".xlsx", ".xls"):
-            lines.append("    try:\n        xl = pd.ExcelFile(p, engine='calamine')\n    except Exception:\n        xl = pd.ExcelFile(p)")
-            lines.append("    sheets_info = {}")
-            lines.append("    for sh in xl.sheet_names[:15]:")
-            lines.append(
+            block.append("    try:\n        xl = pd.ExcelFile(p, engine='calamine')\n    except Exception:\n        xl = pd.ExcelFile(p)")
+            block.append("    sheets_info = {}")
+            block.append("    for sh in xl.sheet_names[:15]:")
+            block.append(
                 "        raw = pd.read_excel(xl, sheet_name=sh, header=None, nrows=50016)\n"
                 "        df = promote_header_row(raw).head(50000)"
             )
-            lines.append(
+            block.append(
                 "        sheets_info[sh] = {'rows': int(len(df)), 'cols': int(len(df.columns)), "
                 "'missing_cells': int(df.isna().sum().sum())}"
             )
-            lines.append(f"    report[{safe_rel!r}] = sheets_info")
+            block.append(f"    report[{safe_rel!r}] = sheets_info")
         elif ext in (".rda", ".rdata", ".rds"):
-            lines.append("    import rdata")
-            lines.append("    parsed = rdata.parser.parse_file(p)")
-            lines.append("    conv = rdata.conversion.convert(parsed)")
-            lines.append(
+            block.append("    import rdata")
+            block.append("    parsed = rdata.parser.parse_file(p)")
+            block.append("    conv = rdata.conversion.convert(parsed)")
+            block.append(
                 "    if isinstance(conv, dict):\n"
                 f"        report[{safe_rel!r}] = {{k: (list(v.shape) if hasattr(v, 'shape') else type(v).__name__) for k, v in conv.items()}}\n"
                 "    else:\n"
                 f"        report[{safe_rel!r}] = str(type(conv))"
             )
+        # One unreadable file must not fail the whole profile (that would read as a paper problem).
+        lines.append("try:")
+        lines.extend(textwrap.indent(chunk, "    ") for chunk in block)
+        lines.append(f"except Exception as exc:\n    report[{safe_rel!r}] = {{'error': repr(exc)}}")
     lines.append("print(json.dumps(report, indent=2, default=str))")
     return "\n".join(lines) + "\n"
 
@@ -614,23 +873,34 @@ def run_deterministic_paper_checks(
 
     # 3. Execute any supplied analysis scripts in sandbox
     if bundle.code_files:
-        for cf in bundle.code_files[:6]:
-            if cf.language in ("python", "notebook_python"):
+        for idx, cf in enumerate(bundle.code_files):
+            if idx >= MAX_SUPPLIED_SCRIPTS:
+                reason = f"Not executed: per-paper limit of {MAX_SUPPLIED_SCRIPTS} supplied scripts reached."
+            elif cf.language in ("python", "notebook_python"):
+                reason = ""
                 log = run_python_script_in_sandbox(
                     paper_folder=bundle.folder,
                     script_code=_notebook_to_script(cf.lines) if cf.language == "notebook_python" else "\n".join(cf.lines),
                     script_name=cf.rel_path,
                     origin="supplied_code",
                     timeout_seconds=timeout_seconds,
+                    rel_script_path=cf.rel_path,
                 )
                 findings.executed_logs.append(log)
             elif cf.language == "r":
+                reason = ""
                 log = run_supplied_r_script(
                     paper_folder=bundle.folder,
                     rel_script_path=cf.rel_path,
                     timeout_seconds=timeout_seconds,
                 )
                 findings.executed_logs.append(log)
+            else:
+                reason = f"Not executed: {cf.language} scripts are not run in the offline sandbox."
+            if reason:
+                findings.executed_logs.append(
+                    ExecutedScriptLog(script_name=cf.rel_path, origin="supplied_code", status="skipped", stderr=reason)
+                )
     else:
         findings.missing_items.append(
             "No executable analysis code (.py, .R, .ipynb) was supplied in this paper folder."

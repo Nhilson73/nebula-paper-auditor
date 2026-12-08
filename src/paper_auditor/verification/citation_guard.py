@@ -79,6 +79,11 @@ def _canonical(text: str) -> str:
 
 _NUMERIC_MARKS = (
     (re.compile(r"(?<=\d)\. ?(?=\d)"), "d"),
+    # PDF superscripts lose the caret ("10\u22125"): "10^-5" reads like "10-5", "10^5" never does.
+    (re.compile(r"(?<=\d) ?\^ ?-(?=\d)"), " r "),
+    (re.compile(r"\^"), " e "),
+    # A dash between digits (range or lost exponent) is kept: "0.79-0.98" is not "0.79, 0.98".
+    (re.compile(r"(?<=\d)-(?=\.?\d)"), " r "),
     (re.compile(r"(?<![0-9a-z])-(?=\.?\d)"), "m"),
     (re.compile(r"[\u2264\u2a7d]|<="), " le "),
     (re.compile(r"[\u2265\u2a7e]|>="), " ge "),
@@ -119,17 +124,46 @@ def _hyphen_break_pattern(ch: str) -> str:
     return re.escape(ch) + f"{_HYPHEN_BREAK}?"
 
 
-def _segment_found(seg_tokens: str, padded_target: str, start: int, skip: str = "") -> int:
-    """End offset of the segment matched on whole-token boundaries, or -1 if absent."""
+def _segment_span(seg_tokens: str, padded_target: str, start: int, skip: str = "") -> tuple[int, int] | None:
+    """(start, end) offsets of the segment matched on whole-token boundaries, or None if absent."""
     if not seg_tokens:
-        return start
+        return start, start
     if _HYPHEN_BREAK not in padded_target and _HYPHEN_BREAK not in seg_tokens:
         idx = padded_target.find(f" {seg_tokens} ", start)
-        return -1 if idx < 0 else idx + len(seg_tokens) + 1
+        return None if idx < 0 else (idx, idx + len(seg_tokens) + 1)
     # Each line-break hyphen may be skipped (split word) or read as a token break (compound word).
     body = "".join(_hyphen_break_pattern(ch) + skip for ch in seg_tokens)
     m = re.compile(f" {skip}{body} ").search(padded_target, start)
-    return -1 if m is None else m.end() - 1
+    return None if m is None else (m.start(), m.end() - 1)
+
+
+def _segment_found(seg_tokens: str, padded_target: str, start: int, skip: str = "") -> int:
+    """End offset of the segment matched on whole-token boundaries, or -1 if absent."""
+    span = _segment_span(seg_tokens, padded_target, start, skip)
+    return -1 if span is None else span[1]
+
+
+# A quote may not drop a negation: neither through an ellipsis gap nor by starting right after it
+# ("did not reduce mortality" can't be quoted as "did ... reduce mortality" or "reduce mortality").
+_NEGATIONS = frozenset(
+    {
+        "not", "no", "never", "none", "neither", "nor", "without", "cannot", "nonsignificant",
+        "didn", "doesn", "don", "isn", "wasn", "weren", "aren", "hasn", "haven", "hadn", "won",
+        "wouldn", "shouldn", "couldn", "can",
+    }
+)
+
+
+def _drops_negation(gap: str, *, before_only: bool) -> bool:
+    words = gap.replace(_HYPHEN_BREAK, " ").split()
+    if before_only:
+        words = words[-1:]
+    for i, word in enumerate(words):
+        if word == "can" and words[i + 1 : i + 2] != ["t"]:
+            continue  # only "can't", not "can"
+        if word in _NEGATIONS:
+            return True
+    return False
 
 
 def _quote_matches_text(quote: str, target_text: str) -> bool:
@@ -155,6 +189,13 @@ def _quote_matches_text(quote: str, target_text: str) -> bool:
     return False
 
 
+def _code_segment_re(seg: str) -> re.Pattern[str]:
+    """Exact segment that cannot end or start inside an identifier or number ("alpha = 0.0" in "0.05")."""
+    head = r"(?<![\w.])" if seg[0].isdigit() else (r"(?<!\w)" if seg[0].isalpha() or seg[0] == "_" else "")
+    tail = r"(?![\w]|\.\d)" if seg[-1].isdigit() else (r"(?!\w)" if seg[-1].isalnum() or seg[-1] == "_" else "")
+    return re.compile(head + re.escape(seg) + tail)
+
+
 def _code_quote_matches(quote: str, code: str) -> bool:
     """Code is quoted exactly (operators and punctuation included); only whitespace runs are collapsed."""
     pos = 0
@@ -163,20 +204,32 @@ def _code_quote_matches(quote: str, code: str) -> bool:
     if not any(segments):
         return False
     for seg in segments:
-        idx = flat.find(seg, pos)
-        if idx < 0:
+        if not seg:
+            continue
+        m = _code_segment_re(seg).search(flat, pos)
+        if m is None:
             return False
-        pos = idx + len(seg)
+        pos = m.end()
     return True
 
 
 def _segments_in_order(q_canon: str, t_tokens: str, transform=lambda seg: seg, skip: str = "") -> bool:
     padded = f" {t_tokens} "
     pos = 0
-    for segment in _ELLIPSIS_RE.split(q_canon):
-        pos = _segment_found(transform(_tokens(segment)), padded, pos, skip)
-        if pos < 0:
-            return False
+    for idx, segment in enumerate(_ELLIPSIS_RE.split(q_canon)):
+        seg_tokens = transform(_tokens(segment))
+        search_from = pos
+        while True:
+            span = _segment_span(seg_tokens, padded, search_from, skip)
+            if span is None:
+                return False
+            if not seg_tokens:
+                break
+            gap = padded[pos : span[0]] if idx > 0 else padded[max(0, span[0] - 40) : span[0]]
+            if not _drops_negation(gap, before_only=idx == 0):
+                break
+            search_from = span[0] + 1
+        pos = span[1]
     return True
 
 
@@ -213,7 +266,11 @@ def _raw_table_rows(bundle: PaperBundle, rel_path: str, sheet_name: str = "") ->
     if path.stat().st_size > RAW_TABLE_MAX_BYTES:
         return []
     if ext in (".csv", ".tsv"):
-        text = path.read_text(encoding="utf-8", errors="replace")
+        raw_bytes = path.read_bytes()
+        try:
+            text = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw_bytes.decode("latin-1")  # same fallback as ingestion (Excel-exported CSVs)
         # csv.reader keeps quoted multi-line cells inside their row; sniff the delimiter like the loader does.
         delimiter = "\t" if ext == ".tsv" else ","
         try:
@@ -267,7 +324,7 @@ def _verify_pdf_citation(
                 update={
                     "file": pdf.rel_path,
                     "page": page_num,
-                    "location": citation.location or f"Page {page_num}, {p_obj.section}",
+                    "location": f"Page {page_num}, {p_obj.section}",
                     "verified": True,
                 }
             )
@@ -343,24 +400,24 @@ def verify_citation(
                 return None
         else:
             sheet_obj = matching_sheets[0]
-        quote_ok = False
-        if citation.quote:
-            # Indexed profile first, then the raw text of small CSV/TSV files and Excel sheets.
-            if not _quote_matches_text(
-                citation.quote, _table_search_text([sheet_obj])
-            ) and not any(
-                _quote_matches_text(citation.quote, row)
-                for row in _raw_table_rows(target_bundle, resolved_file, sheet_obj.sheet_name)
-            ):
+        # The location is always rebuilt from what was verified: free LLM text ("row 12: HR 0.55")
+        # would otherwise ride along inside a citation marked verified.
+        location = f"Sheet '{sheet_obj.sheet_name}' ({sheet_obj.rows} rows x {sheet_obj.cols} cols)"
+        # Indexed profile first, then the raw text of small CSV/TSV files and Excel sheets.
+        if citation.quote and not _quote_matches_text(citation.quote, _table_search_text([sheet_obj])):
+            rows = _raw_table_rows(target_bundle, resolved_file, sheet_obj.sheet_name)
+            row_no = next(
+                (i for i, row in enumerate(rows, start=1) if _quote_matches_text(citation.quote, row)), None
+            )
+            if row_no is None:
                 return None
-            quote_ok = True
-        descriptor = f"Sheet '{sheet_obj.sheet_name}' ({sheet_obj.rows} rows x {sheet_obj.cols} cols)"
+            location += f", raw row {row_no}"
         return citation.model_copy(
             update={
                 "paper_id": target_bundle.paper_id,
                 "file": resolved_file,
                 "sheet": sheet_obj.sheet_name,
-                "location": (citation.location or descriptor) if quote_ok else descriptor,
+                "location": location,
                 "verified": True,
             }
         )
@@ -384,7 +441,7 @@ def verify_citation(
             full_code = "\n".join(code_obj.lines)
             if citation.quote and not _code_quote_matches(citation.quote, full_code):
                 return None
-            loc = citation.location or f"1-{n_lines} lines"
+            loc = f"Lines 1-{n_lines}"
         return citation.model_copy(
             update={
                 "paper_id": target_bundle.paper_id,
@@ -404,7 +461,7 @@ def verify_citation(
             update={
                 "paper_id": target_bundle.paper_id,
                 "file": resolved_file,
-                "location": citation.location or f"Lines 1-{len(txt_obj.lines)}",
+                "location": f"Lines 1-{len(txt_obj.lines)}",
                 "verified": True,
             }
         )
@@ -415,6 +472,7 @@ def verify_citation(
             update={
                 "paper_id": target_bundle.paper_id,
                 "file": resolved_file,
+                "location": "File present in the collection (content not text-indexed)",
                 "verified": True,
             }
         )
@@ -428,7 +486,7 @@ def filter_and_verify_citations(
 ) -> tuple[list[Citation], int]:
     """Verify every citation deterministically and strip any unverified/fabricated citation."""
     verified: list[Citation] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, str, str, str]] = set()
     stripped = 0
 
     for c in citations:
@@ -436,7 +494,7 @@ def filter_and_verify_citations(
         if checked is None:
             stripped += 1
             continue
-        key = (checked.paper_id, checked.file, checked.location)
+        key = (checked.paper_id, checked.file, checked.location, normalize_text(checked.quote))
         if key not in seen:
             seen.add(key)
             verified.append(checked)

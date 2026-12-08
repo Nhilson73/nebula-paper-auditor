@@ -1,0 +1,1254 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nebula Paper Auditor — Visor Interactivo de Dossiers Científicos</title>
+  <meta name="description" content="Visor 100% local en el navegador para Dossiers científicos (*_dossier.json) y Telemetría (RUN_TELEMETRY.json) de Nebula Paper Auditor." />
+  <style>
+    :root {
+      --bg: #f8f7f4;
+      --surface: #ffffff;
+      --surface-alt: #f2f1ec;
+      --border: #e3e0d8;
+      --text: #182026;
+      --muted: #5c6670;
+      --accent: #0f766e;
+      --accent-soft: #e6f4f1;
+      --verified: #15803d;
+      --verified-bg: #ecfdf3;
+      --verified-bd: #bbf7d0;
+      --contradicted: #b91c1c;
+      --contradicted-bg: #fef2f2;
+      --contradicted-bd: #fecaca;
+      --cannot: #475569;
+      --cannot-bg: #f1f5f9;
+      --cannot-bd: #cbd5e1;
+      --warn: #b45309;
+      --warn-bg: #fffbeb;
+      --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.04);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f1419;
+      --surface: #161d24;
+      --surface-alt: #1d2630;
+      --border: #2a3542;
+      --text: #eef2f6;
+      --muted: #9aa7b4;
+      --accent: #2dd4bf;
+      --accent-soft: rgba(45, 212, 191, 0.12);
+      --verified: #4ade80;
+      --verified-bg: rgba(34, 197, 94, 0.12);
+      --verified-bd: rgba(74, 222, 128, 0.35);
+      --contradicted: #f87171;
+      --contradicted-bg: rgba(239, 68, 68, 0.14);
+      --contradicted-bd: rgba(248, 113, 113, 0.35);
+      --cannot: #cbd5e1;
+      --cannot-bg: rgba(148, 163, 184, 0.14);
+      --cannot-bd: rgba(148, 163, 184, 0.32);
+      --warn: #fbbf24;
+      --warn-bg: rgba(251, 191, 36, 0.12);
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Header */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 0;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+    }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 0.95rem;
+    }
+    [data-theme="dark"] .brand-mark { color: #09201e; }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 0.9rem;
+    }
+    .nav-links a { color: var(--muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    .btn:hover { background: var(--surface-alt); border-color: var(--accent); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    [data-theme="dark"] .btn-primary { color: #07201e; }
+    .btn-primary:hover { opacity: 0.92; background: var(--accent); }
+    .btn-sm { padding: 5px 10px; font-size: 0.8rem; }
+
+    /* Hero */
+    .hero {
+      padding: 36px 0 22px;
+    }
+    .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .hero h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.6rem, 3vw, 2.2rem);
+      line-height: 1.18;
+      letter-spacing: -0.025em;
+    }
+    .hero p.lead {
+      margin: 0 0 14px;
+      max-width: 680px;
+      color: var(--muted);
+      font-size: 1rem;
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .pill.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+    .pill.verified { background: var(--verified-bg); border-color: var(--verified-bd); color: var(--verified); }
+    .pill.contradicted { background: var(--contradicted-bg); border-color: var(--contradicted-bd); color: var(--contradicted); }
+    .pill.cannot { background: var(--cannot-bg); border-color: var(--cannot-bd); color: var(--cannot); }
+
+    /* Dropzone */
+    .dropzone {
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      flex-wrap: wrap;
+      box-shadow: var(--shadow);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .dropzone-info h2 { margin: 0 0 4px; font-size: 1rem; }
+    .dropzone-info p { margin: 0; font-size: 0.88rem; color: var(--muted); }
+    .dropzone-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+    .privacy-note {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Main Tabs */
+    .view-tabs {
+      display: flex;
+      gap: 8px;
+      margin: 26px 0 18px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--surface);
+      border-color: var(--border);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow);
+    }
+    .kpi-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
+    .kpi-value { font-size: 1.35rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+    }
+    .card h3 {
+      margin: 0 0 12px;
+      font-size: 1.05rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .section-num {
+      display: inline-grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-right: 8px;
+    }
+
+    /* Verdict Filter & Claim Cards */
+    .filter-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .filter-btn {
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filter-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    [data-theme="dark"] .filter-btn.active { color: #07201e; }
+
+    .evidence-item {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      background: var(--surface-alt);
+    }
+    .evidence-item.v-verified { border-left-color: var(--verified); }
+    .evidence-item.v-contradicted { border-left-color: var(--contradicted); }
+    .evidence-item.v-cannot { border-left-color: var(--cannot); }
+
+    .evidence-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .evidence-title { font-weight: 650; font-size: 0.96rem; flex: 1; }
+    .evidence-rationale { margin: 0 0 10px; font-size: 0.91rem; color: var(--text); }
+
+    .computed-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 10px;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+    }
+    .cite-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+    .cite-item {
+      font-size: 0.82rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 10px;
+    }
+    .cite-meta {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--accent);
+      word-break: break-all;
+    }
+    .cite-quote {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-style: italic;
+    }
+    .cite-stripped {
+      color: var(--warn);
+      background: var(--warn-bg);
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+
+    /* Two-column grids */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px;
+    }
+    .subpanel {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .subpanel h4 { margin: 0 0 10px; font-size: 0.92rem; }
+    .subpanel ul { margin: 0; padding-left: 18px; font-size: 0.89rem; }
+    .subpanel li { margin-bottom: 6px; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { font-size: 0.77rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    code {
+      font-family: var(--mono);
+      font-size: 0.82em;
+      background: var(--surface-alt);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    /* Code blocks & OS tabs */
+    .os-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .code-wrap { position: relative; }
+    pre {
+      margin: 0;
+      padding: 14px 16px;
+      border-radius: 9px;
+      background: #111820;
+      color: #e6edf3;
+      font-family: var(--mono);
+      font-size: 0.83rem;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #f8fafc;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(255, 255, 255, 0.22); }
+
+    /* Glossary Search */
+    .search-input {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 0.92rem;
+      margin-bottom: 14px;
+    }
+    .glossary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 12px;
+    }
+    .glossary-card {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .glossary-term { font-weight: 700; font-size: 0.93rem; }
+    .glossary-pron { font-family: var(--mono); font-size: 0.76rem; color: var(--accent); margin-left: 6px; }
+    .glossary-desc { margin: 6px 0 0; font-size: 0.86rem; color: var(--muted); }
+
+    .hidden { display: none !important; }
+    .error-banner {
+      background: var(--contradicted-bg);
+      border: 1px solid var(--contradicted-bd);
+      color: var(--contradicted);
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-top: 12px;
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+
+    footer {
+      margin: 36px 0 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 0.83rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <div class="brand">
+        <div class="brand-mark">N</div>
+        <span>Nebula Paper Auditor</span>
+      </div>
+      <div class="nav-links">
+        <a href="https://github.com/Nhilson73/nebula-paper-auditor" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Nhilson73/nebula-paper-auditor/blob/main/docs/GUIA_RAPIDA_NO_CODE.md" target="_blank" rel="noopener">Guía No-Code</a>
+        <a href="https://github.com/Nhilson73/nebula-paper-auditor/blob/main/docs/GLOSARIO.md" target="_blank" rel="noopener">Glosario</a>
+        <a href="https://github.com/Nhilson73/nebula-paper-auditor/blob/main/notebooks/run_paper_auditor.ipynb" target="_blank" rel="noopener">Notebook 1-Clic</a>
+        <button class="btn btn-sm" id="themeToggle" type="button">Modo oscuro</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="badges">
+        <span class="pill accent">Visor 100% Local en el Navegador</span>
+        <span class="pill">Regla 5(a)(ii) Datos Citados</span>
+        <span class="pill">Firewall Duro Regla 5(b)</span>
+        <span class="pill">0% Citas Inventadas (CitationGuard)</span>
+        <span class="pill">Licencia MIT</span>
+      </div>
+      <h1>Visor Interactivo de Dossiers Científicos</h1>
+      <p class="lead">
+        Arrastra cualquier <code>*_dossier.json</code> o <code>RUN_TELEMETRY.json</code> generado por
+        <strong>Nebula Paper Auditor</strong> para explorar veredictos, citas literales verificadas,
+        ejecución del sandbox y métrica <code>EVR</code> en una interfaz clara para investigadores, revisores y usuarios no-code.
+      </p>
+
+      <div class="dropzone" id="dropzone">
+        <div class="dropzone-info">
+          <h2>Abrir un reporte local (<code>*_dossier.json</code> o <code>RUN_TELEMETRY.json</code>)</h2>
+          <p>Arrastra tu archivo aquí o selecciónalo desde tu computador. Ningún archivo se sube a internet.</p>
+        </div>
+        <div class="dropzone-actions">
+          <input type="file" id="fileInput" accept=".json,application/json" multiple class="hidden" />
+          <button class="btn btn-primary" id="pickBtn" type="button">Cargar JSON local</button>
+          <button class="btn" id="demoBtn" type="button">Cargar Demo Sintética (Iris)</button>
+        </div>
+      </div>
+      <div id="loadError" class="error-banner hidden"></div>
+      <div class="privacy-note">
+        <span>🔒 <strong>Privacidad total:</strong> este visor corre 100% en tu navegador (GitHub Pages estático).</span>
+        <span>·</span>
+        <span id="loadedSourceLabel">Mostrando: <strong>Demo sintética 100% pública (01_Demo_Paper — Iris CSV, sin datos de Kaggle)</strong></span>
+      </div>
+    </section>
+
+    <div class="view-tabs" role="tablist">
+      <button class="tab-btn active" data-tab="dossier" type="button">Dossier del Artículo (7 Secciones)</button>
+      <button class="tab-btn" data-tab="telemetry" type="button">Telemetría &amp; EVR</button>
+      <button class="tab-btn" data-tab="quickstart" type="button">Instalar y Correr (Linux / macOS / Windows)</button>
+      <button class="tab-btn" data-tab="glossary" type="button">Glosario para Principiantes</button>
+    </div>
+
+    <!-- TAB 1: DOSSIER -->
+    <section id="tab-dossier">
+      <div class="kpi-grid" id="dossierKpis"></div>
+
+      <div class="card">
+        <h3>
+          <span><span class="section-num">1</span>Summary (Resumen ejecutivo)</span>
+          <span class="pill" id="wordCountPill">0 / 150 palabras</span>
+        </h3>
+        <div style="font-size:0.86rem;color:var(--muted);margin-bottom:8px;">
+          <strong id="paperIdLabel"></strong> · <span id="paperTitleLabel"></span>
+        </div>
+        <p id="summaryText" style="margin:0;font-size:0.95rem;"></p>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span><span class="section-num">2</span>Main Claims (Afirmaciones principales)</span>
+          <span class="pill" id="claimsCountPill">0 claims</span>
+        </h3>
+        <div id="mainClaimsList"></div>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span><span class="section-num">3</span>Evidence Check (Verificación con Semáforo Oficial)</span>
+          <span class="pill accent">Verified · Contradicted · Cannot be assessed</span>
+        </h3>
+        <div class="filter-bar" id="verdictFilters">
+          <button class="filter-btn active" data-filter="all" type="button">Todos</button>
+          <button class="filter-btn" data-filter="Verified" type="button">🟢 Verified</button>
+          <button class="filter-btn" data-filter="Contradicted" type="button">🔴 Contradicted</button>
+          <button class="filter-btn" data-filter="Cannot be assessed" type="button">⚪ Cannot be assessed</button>
+        </div>
+        <div id="evidenceList"></div>
+      </div>
+
+      <div class="card">
+        <h3><span><span class="section-num">4</span>Data and Code Check (Datos, Recursos Citados y Sandbox)</span></h3>
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="subpanel">
+            <h4>🟢 Verificados</h4>
+            <ul id="dataVerifiedList"></ul>
+          </div>
+          <div class="subpanel">
+            <h4>🔴 Fallos / Discrepancias</h4>
+            <ul id="dataFailedList"></ul>
+          </div>
+        </div>
+        <div class="subpanel" style="margin-bottom:14px;">
+          <h4>⚪ No pudo ejecutarse / Acceso restringido</h4>
+          <ul id="dataCouldNotRunList"></ul>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Script en Sandbox</th>
+                <th>Origen</th>
+                <th>Estado</th>
+                <th>Tiempo (s)</th>
+              </tr>
+            </thead>
+            <tbody id="sandboxLogBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span><span class="section-num">5</span>Reporting Gaps (Separación Estricta de Rúbrica)</span>
+          <span class="pill">Problemas reales ≠ Información faltante</span>
+        </h3>
+        <div class="grid-2">
+          <div class="subpanel">
+            <h4>🔴 Documented Problems (Errores comprobados)</h4>
+            <ul id="docProblemsList"></ul>
+          </div>
+          <div class="subpanel">
+            <h4>⚪ Missing Information (Datos / métodos ausentes)</h4>
+            <ul id="missingInfoList"></ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3><span><span class="section-num">6</span>Questions for the Authors</span></h3>
+        <ol id="questionsList" style="margin:0;padding-left:20px;font-size:0.92rem;"></ol>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span><span class="section-num">7</span>Recommendation (Decisión Editorial)</span>
+          <span id="recBadge"></span>
+        </h3>
+        <p id="recRationale" style="margin:0;font-size:0.94rem;"></p>
+      </div>
+    </section>
+
+    <!-- TAB 2: TELEMETRY -->
+    <section id="tab-telemetry" class="hidden">
+      <div class="kpi-grid" id="telemetryKpis"></div>
+      <div class="card">
+        <h3><span>Cumplimiento de Reglas y Modelos Utilizados</span></h3>
+        <div class="grid-2" id="telemetryMeta"></div>
+      </div>
+      <div class="card">
+        <h3><span>Métricas por Artículo (RUN_TELEMETRY.json)</span></h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Paper ID</th>
+                <th>Claims</th>
+                <th>Veredictos</th>
+                <th>Recomendación</th>
+                <th>CIR</th>
+                <th>EVR</th>
+                <th>Tiempo (s)</th>
+                <th>Costo (USD)</th>
+              </tr>
+            </thead>
+            <tbody id="telemetryTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: QUICKSTART -->
+    <section id="tab-quickstart" class="hidden">
+      <div class="card">
+        <h3><span>Instalar y Auditar en tu Computador (Copiar y Pegar)</span><span class="pill accent">Funciona desde $0.00</span></h3>
+        <p style="margin-top:0;color:var(--muted);font-size:0.9rem;">
+          Requiere <strong>Python 3.11+</strong>. Elige tu sistema operativo, copia y pega en una terminal dentro de la carpeta del proyecto:
+        </p>
+        <div class="os-tabs" id="osTabs">
+          <button class="filter-btn active" data-os="linux" type="button">Linux</button>
+          <button class="filter-btn" data-os="macos" type="button">macOS</button>
+          <button class="filter-btn" data-os="win_ps" type="button">Windows (PowerShell)</button>
+          <button class="filter-btn" data-os="win_cmd" type="button">Windows (CMD)</button>
+          <button class="filter-btn" data-os="kaggle" type="button">Kaggle / Colab (1 Clic)</button>
+        </div>
+        <div class="code-wrap">
+          <button class="copy-btn" id="copyCodeBtn" type="button">Copiar</button>
+          <pre id="osCodeBlock"></pre>
+        </div>
+        <p style="margin:12px 0 0;font-size:0.84rem;color:var(--muted);">
+          Al terminar, arrastra cualquiera de los archivos <code>outputs/dossiers/*_dossier.json</code> o
+          <code>outputs/RUN_TELEMETRY.json</code> a la caja superior de esta página para inspeccionarlo aquí mismo.
+        </p>
+      </div>
+    </section>
+
+    <!-- TAB 4: GLOSSARY -->
+    <section id="tab-glossary" class="hidden">
+      <div class="card">
+        <h3><span>Glosario Rápido para Principiantes (con pronunciación)</span></h3>
+        <input
+          type="search"
+          id="glossarySearch"
+          class="search-input"
+          placeholder="Buscar término (ej. sandbox, firewall, EVR, CitationGuard, OCR, MIT)..."
+        />
+        <div class="glossary-grid" id="glossaryGrid"></div>
+      </div>
+    </section>
+
+    <footer>
+      <div><strong>Nebula Paper Auditor</strong> · Creemos que la IA debe servir para la buena vida · Licencia MIT</div>
+      <div>
+        <a href="https://github.com/Nhilson73/nebula-paper-auditor" target="_blank" rel="noopener">Repositorio GitHub</a> ·
+        <a href="https://github.com/Nhilson73/nebula-paper-auditor/blob/main/RESOURCE_POLICY.md" target="_blank" rel="noopener">Política EVR</a> ·
+        <a href="https://github.com/Nhilson73/nebula-paper-auditor/blob/main/docs/ARQUITECTURA.md" target="_blank" rel="noopener">Arquitectura</a>
+      </div>
+    </footer>
+  </main>
+
+  <script>
+    // 100% synthetic demo output (PDF-only Iris test run on Colab — zero competition data)
+    const DEMO_DOSSIER = {
+      paper_id: "01_Demo_Paper",
+      title: "Morphometric Audit of Iris Species Using Public Reference Data",
+      summary: "This short paper reports a morphometric audit of the public seaborn iris dataset (n=150, 50/species), which matches the public CSV. However, two numeric claims are contradicted by the data: the reported setosa mean sepal_length (6.20 cm) differs substantially from the computed value (5.01 cm), and the reported percentage (35%) is arithmetically inconsistent with the stated ratio (12/50=24%). The paper also cites a restricted Synapse dataset (syn18485175) without describing its role, content, or how it relates to the reported counts, making the 12/50 threshold claim unverifiable. Overall, the paper has verifiable base sample composition but contains clear computational/reporting errors and an unverifiable restricted-data claim.",
+      summary_word_count: 103,
+      main_claims: [
+        {
+          number: 1,
+          claim: "The study analyzed 150 iris flowers across three species, with 50 each of setosa, versicolor, and virginica.",
+          quantitative_values: ["n=150", "50 setosa", "50 versicolor", "50 virginica"],
+          source_citation: { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "We analyzed 150 iris flowers across three species (50 setosa, 50 versicolor, 50 virginica).", verified: true }
+        },
+        {
+          number: 2,
+          claim: "In the sample, 12 of 50 flowers met a threshold, reported as 35%.",
+          quantitative_values: ["12/50", "35%"],
+          source_citation: { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "In our sample, 12/50 (35%) met the threshold, and setosa mean sepal_length was 6.20 cm.", verified: true }
+        },
+        {
+          number: 3,
+          claim: "The setosa mean sepal_length is reported as 6.20 cm.",
+          quantitative_values: ["6.20 cm"],
+          source_citation: { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "and setosa mean sepal_length was 6.20 cm.", verified: true }
+        },
+        {
+          number: 4,
+          claim: "The analysed dataset is the public iris CSV file hosted in the seaborn-data repository.",
+          quantitative_values: [],
+          source_citation: { paper_id: "01_Demo_Paper", file: "", location: "Source not located verbatim in the supplied files (citation removed by CitationGuard)", quote: "", verified: false }
+        },
+        {
+          number: 5,
+          claim: "Additional controlled cohort data are hosted at Synapse under accession syn18485175.",
+          quantitative_values: ["syn18485175"],
+          source_citation: { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "Controlled cohort data are hosted at Synapse syn18485175.", verified: true }
+        }
+      ],
+      evidence_check: [
+        {
+          claim_number: 1,
+          claim: "150 iris flowers across three species, 50 each",
+          verdict: "Verified",
+          rationale: "Sandbox profiling of the cited public CSV confirms 150 rows and exactly 50 rows per species.",
+          computed_vs_reported: ["Computed species counts: setosa=50, versicolor=50, virginica=50; reported 50 each; match=True"],
+          citations: [
+            { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "We analyzed 150 iris flowers across three species (50 setosa, 50 versicolor, 50 virginica).", verified: true },
+            { paper_id: "01_Demo_Paper", file: "fetched/direct_file_https_raw.githubusercontent.com_mwaskom_seaborn-data_master_iris.csv_90b7561cb8/iris.csv", location: "Sheet 'main' (150 rows x 5 cols)", quote: "species", verified: true }
+          ]
+        },
+        {
+          claim_number: 2,
+          claim: "12/50 (35%) met the threshold",
+          verdict: "Contradicted",
+          rationale: "12/50 equals 24.0%, not 35%, an 11 percentage point arithmetic discrepancy. Additionally, the 'threshold' definition is not specified anywhere in the paper.",
+          computed_vs_reported: ["Computed 12/50 = 24.0%; Reported 35%; match=False"],
+          citations: [
+            { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "In our sample, 12/50 (35%) met the threshold, and setosa mean sepal_length was 6.20 cm.", verified: true }
+          ]
+        },
+        {
+          claim_number: 3,
+          claim: "Setosa mean sepal_length was 6.20 cm",
+          verdict: "Contradicted",
+          rationale: "Direct computation on the cited public dataset yields a setosa mean sepal_length of 5.01 cm, not 6.20 cm, a discrepancy of 1.2 cm (24% relative error).",
+          computed_vs_reported: ["Computed setosa mean sepal_length = 5.01 cm; Reported = 6.20 cm; match=False"],
+          citations: [
+            { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "and setosa mean sepal_length was 6.20 cm.", verified: true },
+            { paper_id: "01_Demo_Paper", file: "fetched/direct_file_https_raw.githubusercontent.com_mwaskom_seaborn-data_master_iris.csv_90b7561cb8/iris.csv", location: "Sheet 'main' (150 rows x 5 cols)", quote: "5.1,3.5,1.4,0.2,setosa", verified: true }
+          ]
+        },
+        {
+          claim_number: 4,
+          claim: "Analysed dataset is the public seaborn-data iris.csv",
+          verdict: "Verified",
+          rationale: "The cited URL was fetched under Rule 5(a)(ii) and matches the stated file structure (150x5, columns sepal_length, sepal_width, petal_length, petal_width, species).",
+          computed_vs_reported: [],
+          citations: [
+            { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "Dataset: https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv", verified: true }
+          ]
+        },
+        {
+          claim_number: 5,
+          claim: "Controlled cohort data hosted at Synapse syn18485175",
+          verdict: "Cannot be assessed",
+          rationale: "The Synapse accession is a restricted-access portal requiring institutional DUA; it could not be fetched or verified, and its relevance to the reported figures is unexplained in the text.",
+          computed_vs_reported: [],
+          citations: [
+            { paper_id: "01_Demo_Paper", file: "paper.pdf", location: "Page 1, Abstract", quote: "Controlled cohort data are hosted at Synapse syn18485175.", verified: true }
+          ]
+        }
+      ],
+      data_and_code_check: {
+        verified: [
+          "Retrieved cited direct_file https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv (p.1, Rule 5a-ii): 1 file(s) staged under fetched/.",
+          "Programmatically loaded and profiled 1 tabular sheet(s)/object(s) across 1 data file(s) in isolated sandbox.",
+          "Data verified [fetched/.../iris.csv :: main]: 150 rows x 5 columns, 0 missing cells."
+        ],
+        failed: [
+          "Arithmetic discrepancy in paper.pdf Page 1 (Abstract): reported '12/50 (35%)', but 12/50 = 24.0% (delta 11.0 pp).",
+          "Reported setosa mean sepal_length (6.20 cm) vs computed (5.01 cm)."
+        ],
+        could_not_run: [
+          "Cited restricted_portal syn18485175 (p.1) [restricted]: Controlled-access repository accession requires institutional DUA/authentication and cannot be downloaded automatically."
+        ],
+        executed_scripts: [
+          { script_name: "01_Demo_Paper_data_profile.py", origin: "synthesized_verification", status: "passed", runtime_seconds: 0.78 },
+          { script_name: "01_Demo_Paper_verify.py", origin: "synthesized_verification", status: "passed", runtime_seconds: 0.80 }
+        ]
+      },
+      reporting_gaps: {
+        documented_problems: [
+          "Arithmetic discrepancy in paper.pdf Page 1 (Abstract): reported '12/50 (35%)', but 12/50 = 24.0% (delta 11.0 pp).",
+          "Factual/data discrepancy: setosa mean sepal_length reported as 6.20 cm vs actual computed 5.01 cm from the cited public dataset."
+        ],
+        missing_information: [
+          "No executable analysis code (.py, .R, .ipynb) was supplied or retrieved for this paper.",
+          "Cited restricted_portal syn18485175 (p.1) [restricted]: Controlled-access repository accession requires institutional DUA.",
+          "No definition given for the 'threshold' used to derive the 12/50 statistic."
+        ]
+      },
+      questions_for_authors: [
+        "Please clarify the exact threshold criterion used to obtain the 12/50 statistic in the Abstract (p.1).",
+        "Please explain the discrepancy between the reported setosa mean sepal_length (6.20 cm) and the value computed directly from the cited public CSV (5.01 cm).",
+        "Please correct the percentage calculation for 12/50, which equals 24.0%, not 35%.",
+        "Please describe how the restricted Synapse dataset (syn18485175) contributes to the reported results."
+      ],
+      recommendation: {
+        decision: "Reject",
+        confidence: "High",
+        rationale: "Two core quantitative claims (mean sepal_length and the 12/50 percentage) are directly contradicted by reproducible computation on the paper's own cited dataset, and a third claim relies on unverifiable restricted data without explanation."
+      },
+      stripped_unverified_citations: 1,
+      citation_integrity_rate: 0.9167,
+      evidence_value_per_resource: 0.225,
+      runtime_seconds: 32.812,
+      tokens_used: 13383,
+      estimated_cost_usd: 0.035212
+    };
+
+    const DEMO_TELEMETRY = {
+      collection_path: "/content/prueba_colab",
+      output_path: "/content/outputs",
+      mode: "hybrid",
+      external_retrieval_enabled: false,
+      cited_resource_fetch_enabled: true,
+      cited_resources_fetched: 1,
+      models_actually_used: ["anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5"],
+      total_papers: 1,
+      dossiers_generated: 1,
+      total_runtime_seconds: 33.137,
+      total_tokens: 13383,
+      estimated_cost_usd: 0.035212,
+      total_citations_verified: 11,
+      total_citations_stripped: 1,
+      citation_integrity_rate: 0.9167,
+      avg_evidence_value_per_resource: 0.225,
+      collection_evr: 0.225,
+      per_paper_metrics: [
+        {
+          paper_id: "01_Demo_Paper",
+          claims: 5,
+          verdicts: { Verified: 2, Contradicted: 2, "Cannot be assessed": 1 },
+          recommendation: "Reject",
+          confidence: "High",
+          evr: 0.225,
+          citation_integrity_rate: 0.9167,
+          runtime_s: 32.812,
+          cost_usd: 0.035212
+        }
+      ]
+    };
+
+    const OS_SNIPPETS = {
+      linux: `# 1) Instalar (solo la primera vez)\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -e .\n\n# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)\npython -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./outputs --mode deterministic`,
+      macos: `# 1) Instalar (solo la primera vez)\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -e .\n\n# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)\npython -m paper_auditor --collection /Users/tu_usuario/carpeta_de_papers --output ./outputs --mode deterministic`,
+      win_ps: `# 1) Instalar (solo la primera vez)\npy -m venv .venv\n.\\.venv\\Scripts\\Activate.ps1\npip install -e .\n\n# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)\npython -m paper_auditor --collection "C:\\ruta\\a\\carpeta_de_papers" --output .\\outputs --mode deterministic`,
+      win_cmd: `py -m venv .venv\n.venv\\Scripts\\activate.bat\npip install -e .\npython -m paper_auditor --collection "C:\\ruta\\a\\carpeta_de_papers" --output .\\outputs --mode deterministic`,
+      kaggle: `# Abre notebooks/run_paper_auditor.ipynb en Kaggle o Google Colab y pulsa "Run All":\n!pip -q install git+https://github.com/Nhilson73/nebula-paper-auditor.git\n!python -m paper_auditor --collection /kaggle/input/tu_coleccion --output ./outputs`
+    };
+
+    const GLOSSARY_ITEMS = [
+      { term: "Sandbox", pron: "[SÁND-boks]", desc: "Caja de arena aislada donde se corren scripts de Python/R sobre una copia temporal, sin internet ni acceso a tus contraseñas." },
+      { term: "CitationGuard", pron: "[sai-TÉI-shon gard]", desc: "Guardia determinista (código puro, sin IA) que verifica palabra por palabra cada cita contra el archivo original. Si no existe literalmente, la elimina." },
+      { term: "EVR (Evidence Value per Resource)", pron: "[e-ve-E-rre]", desc: "Métrica de eficiencia de Nebula: mide cuánta evidencia verificada producimos por cada unidad de tokens, llamadas de IA y dólares gastados." },
+      { term: "CIR (Citation Integrity Rate)", pron: "[ce-i-E-rre]", desc: "Porcentaje de citas propuestas que pasaron la verificación literal de CitationGuard. Objetivo: 100% y 0 citas fabricadas." },
+      { term: "Firewall Regla 5(b)", pron: "[FÁI-er-uol]", desc: "Muro de control que bloquea buscadores (Google, Bing) y sitios de reseñas de terceros (PubPeer, RetractionWatch) para evaluar solo evidencia directa." },
+      { term: "Regla 5(a)(ii) (Recursos citados)", pron: "[DÉI-ta-sets]", desc: "Permite descargar datasets y código públicos citados literalmente por el propio artículo (GitHub, Zenodo, Figshare, OSF, Dryad, NCBI GEO) en carpeta aislada." },
+      { term: "Anti-SSRF & DNS Rebinding", pron: "[án-ti e-se-e-se-e-rre-E-fe]", desc: "Defensa que bloquea direcciones privadas/internas tanto antes de conectar como en cada redirección y en la IP real del socket." },
+      { term: "Verified / Contradicted / Cannot be assessed", pron: "[VÉ-ri-faid / kon-tra-DÍK-ted / ka-NÓT bi a-SÉST]", desc: "Las 3 etiquetas oficiales: confirmada por datos, contradicha por un error comprobado, o no evaluable por falta de datos/código." },
+      { term: "OCR local offline", pron: "[o-ce-E-rre of-LÁIN]", desc: "Convierte PDFs antiguos escaneados (como fotocopias de 1980) en texto legible sin conectarse a internet cuando Tesseract está instalado." },
+      { term: "Motor Rust calamine", pron: "[RÁST KÁ-la-main]", desc: "Lector ultrarrápido de archivos Excel (.xlsx/.xls) escrito en Rust que procesa decenas de hojas en segundos." },
+      { term: "Binarios .rda de R", pron: "[punto e-rre-de-A]", desc: "Archivos de datos científicos del lenguaje estadístico R que el auditor lee nativamente sin necesitar R instalado." },
+      { term: "SHA-256", pron: "[e-se-a-che-A dos-cincuenta y seis]", desc: "Huella digital única de cada archivo; permite confirmar matemáticamente si dos estudios comparten exactamente los mismos datos." },
+      { term: "Audit hook PEP 578", pron: "[Ó-dit juk]", desc: "Vigilante interno de Python en closure inmutable que frena en vivo conexiones de red, subprocesos o lecturas fuera del sandbox." },
+      { term: "Licencia MIT", pron: "[e-me-i-TÉ]", desc: "Licencia de software abierto reconocida internacionalmente que permite usar, estudiar y mejorar el código libremente." }
+    ];
+
+    let currentDossier = DEMO_DOSSIER;
+    let currentTelemetry = DEMO_TELEMETRY;
+    let currentFilter = "all";
+    let currentOs = "linux";
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function verdictClass(v) {
+      if (v === "Verified") return "verified";
+      if (v === "Contradicted") return "contradicted";
+      return "cannot";
+    }
+
+    function verdictDot(v) {
+      if (v === "Verified") return "🟢";
+      if (v === "Contradicted") return "🔴";
+      return "⚪";
+    }
+
+    function renderCitation(c) {
+      if (!c) return "";
+      if (c.verified === false) {
+        return `<div class="cite-stripped">⚠️ ${esc(c.location || "Cita eliminada por CitationGuard")}</div>`;
+      }
+      const meta = [c.paper_id, c.file, c.location].filter(Boolean).join(" | ");
+      const quote = c.quote ? `<span class="cite-quote">"${esc(c.quote)}"</span>` : "";
+      return `<div class="cite-item"><span class="cite-meta">${esc(meta)}</span>${quote}</div>`;
+    }
+
+    function renderList(elId, items, emptyText) {
+      const el = document.getElementById(elId);
+      if (!items || !items.length) {
+        el.innerHTML = `<li style="color:var(--muted)">${esc(emptyText)}</li>`;
+        return;
+      }
+      el.innerHTML = items.map(item => `<li>${esc(item)}</li>`).join("");
+    }
+
+    function renderDossier(d) {
+      currentDossier = d;
+      const checks = Array.isArray(d.evidence_check) ? d.evidence_check : [];
+      const counts = { Verified: 0, Contradicted: 0, "Cannot be assessed": 0 };
+      checks.forEach(ev => { if (counts[ev.verdict] !== undefined) counts[ev.verdict]++; });
+
+      const cirPct = typeof d.citation_integrity_rate === "number" ? (d.citation_integrity_rate * 100).toFixed(1) + "%" : "—";
+      const evrVal = typeof d.evidence_value_per_resource === "number" ? d.evidence_value_per_resource.toFixed(4) : "—";
+      const costVal = typeof d.estimated_cost_usd === "number" ? "$" + d.estimated_cost_usd.toFixed(4) : "—";
+      const rtVal = typeof d.runtime_seconds === "number" ? d.runtime_seconds.toFixed(2) + " s" : "—";
+      const rec = d.recommendation || { decision: "—", confidence: "—", rationale: "" };
+
+      document.getElementById("dossierKpis").innerHTML = `
+        <div class="kpi"><div class="kpi-label">Veredictos</div><div class="kpi-value">🟢${counts.Verified} · 🔴${counts.Contradicted} · ⚪${counts["Cannot be assessed"]}</div><div class="kpi-sub">${checks.length} claims evaluados</div></div>
+        <div class="kpi"><div class="kpi-label">Integridad de Citas (CIR)</div><div class="kpi-value">${esc(cirPct)}</div><div class="kpi-sub">${esc(d.stripped_unverified_citations ?? 0)} interceptadas · 0 fabricadas</div></div>
+        <div class="kpi"><div class="kpi-label">Eficiencia (EVR)</div><div class="kpi-value">${esc(evrVal)}</div><div class="kpi-sub">Evidence Value / Resource</div></div>
+        <div class="kpi"><div class="kpi-label">Tiempo &amp; Costo</div><div class="kpi-value">${esc(rtVal)}</div><div class="kpi-sub">${esc(costVal)} · ${esc(d.tokens_used ?? 0)} tokens</div></div>
+        <div class="kpi"><div class="kpi-label">Recomendación</div><div class="kpi-value">${esc(rec.decision)}</div><div class="kpi-sub">Confianza: ${esc(rec.confidence)}</div></div>
+      `;
+
+      document.getElementById("paperIdLabel").textContent = d.paper_id || "Sin ID";
+      document.getElementById("paperTitleLabel").textContent = d.title || "Sin título";
+      document.getElementById("summaryText").textContent = d.summary || "";
+      document.getElementById("wordCountPill").textContent = `${d.summary_word_count ?? (d.summary || "").split(/\s+/).filter(Boolean).length} / 150 palabras`;
+
+      const claims = Array.isArray(d.main_claims) ? d.main_claims : [];
+      document.getElementById("claimsCountPill").textContent = `${claims.length} claims`;
+      document.getElementById("mainClaimsList").innerHTML = claims.length
+        ? claims.map(mc => `
+            <div style="padding:10px 0;border-bottom:1px solid var(--border);">
+              <div style="font-weight:600;font-size:0.93rem;margin-bottom:5px;">
+                ${esc(mc.number)}. ${esc(mc.claim)}
+                ${mc.quantitative_values && mc.quantitative_values.length ? `<span style="color:var(--muted);font-weight:400;font-size:0.84rem;"> (${esc(mc.quantitative_values.join(", "))})</span>` : ""}
+              </div>
+              ${renderCitation(mc.source_citation)}
+            </div>
+          `).join("")
+        : `<p style="color:var(--muted);margin:0;">No se extrajeron afirmaciones principales.</p>`;
+
+      renderEvidenceChecks();
+
+      const dc = d.data_and_code_check || {};
+      renderList("dataVerifiedList", dc.verified, "Ninguno registrado.");
+      renderList("dataFailedList", dc.failed, "Sin discrepancias ni fallos.");
+      renderList("dataCouldNotRunList", dc.could_not_run, "Ninguno.");
+
+      const scripts = Array.isArray(dc.executed_scripts) ? dc.executed_scripts : [];
+      document.getElementById("sandboxLogBody").innerHTML = scripts.length
+        ? scripts.map(s => `
+            <tr>
+              <td><code>${esc(s.script_name)}</code></td>
+              <td><code>${esc(s.origin)}</code></td>
+              <td><span class="pill ${s.status === "passed" ? "verified" : (s.status === "skipped" ? "cannot" : "contradicted")}">${esc(s.status)}</span></td>
+              <td>${typeof s.runtime_seconds === "number" ? s.runtime_seconds.toFixed(2) : "0.00"}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="4" style="color:var(--muted)">No se ejecutaron scripts en el sandbox para este artículo.</td></tr>`;
+
+      const rg = d.reporting_gaps || {};
+      renderList("docProblemsList", rg.documented_problems, "No se documentaron errores verificados.");
+      renderList("missingInfoList", rg.missing_information, "Sin omisiones críticas reportadas.");
+
+      const qs = Array.isArray(d.questions_for_authors) ? d.questions_for_authors : [];
+      document.getElementById("questionsList").innerHTML = qs.length
+        ? qs.map(q => `<li style="margin-bottom:6px;">${esc(q)}</li>`).join("")
+        : `<li style="color:var(--muted)">Sin preguntas adicionales.</li>`;
+
+      const recTone = rec.decision === "Accept" ? "verified" : (rec.decision === "Reject" ? "contradicted" : "cannot");
+      document.getElementById("recBadge").innerHTML = `<span class="pill ${recTone}">${esc(rec.decision)} · Confianza ${esc(rec.confidence)}</span>`;
+      document.getElementById("recRationale").textContent = rec.rationale || "";
+    }
+
+    function renderEvidenceChecks() {
+      const checks = Array.isArray(currentDossier.evidence_check) ? currentDossier.evidence_check : [];
+      const filtered = currentFilter === "all" ? checks : checks.filter(ev => ev.verdict === currentFilter);
+      const container = document.getElementById("evidenceList");
+      if (!filtered.length) {
+        container.innerHTML = `<p style="color:var(--muted);margin:0;">No hay afirmaciones con el filtro seleccionado.</p>`;
+        return;
+      }
+      container.innerHTML = filtered.map(ev => {
+        const cls = verdictClass(ev.verdict);
+        const cmpHtml = ev.computed_vs_reported && ev.computed_vs_reported.length
+          ? `<div class="computed-box">${ev.computed_vs_reported.map(line => `<div>▸ ${esc(line)}</div>`).join("")}</div>`
+          : "";
+        const citesHtml = ev.citations && ev.citations.length
+          ? `<ul class="cite-list">${ev.citations.map(c => `<li>${renderCitation(c)}</li>`).join("")}</ul>`
+          : `<div style="font-size:0.82rem;color:var(--muted);">Sin citas literales disponibles en los archivos suministrados.</div>`;
+        return `
+          <div class="evidence-item v-${cls}">
+            <div class="evidence-head">
+              <div class="evidence-title">Claim ${esc(ev.claim_number)}: ${esc(ev.claim)}</div>
+              <span class="pill ${cls}">${verdictDot(ev.verdict)} ${esc(ev.verdict)}</span>
+            </div>
+            <p class="evidence-rationale">${esc(ev.rationale)}</p>
+            ${cmpHtml}
+            ${citesHtml}
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderTelemetry(t) {
+      currentTelemetry = t;
+      const cir = typeof t.citation_integrity_rate === "number" ? (t.citation_integrity_rate * 100).toFixed(1) + "%" : "—";
+      document.getElementById("telemetryKpis").innerHTML = `
+        <div class="kpi"><div class="kpi-label">Dossiers Generados</div><div class="kpi-value">${esc(t.dossiers_generated)} / ${esc(t.total_papers)}</div><div class="kpi-sub">Modo: ${esc(t.mode)}</div></div>
+        <div class="kpi"><div class="kpi-label">Tiempo Total</div><div class="kpi-value">${typeof t.total_runtime_seconds === "number" ? t.total_runtime_seconds.toFixed(2) + " s" : "—"}</div><div class="kpi-sub">${esc(t.total_tokens ?? 0)} tokens</div></div>
+        <div class="kpi"><div class="kpi-label">Costo Estimado</div><div class="kpi-value">$${typeof t.estimated_cost_usd === "number" ? t.estimated_cost_usd.toFixed(4) : "0.0000"}</div><div class="kpi-sub">USD total</div></div>
+        <div class="kpi"><div class="kpi-label">CIR Global</div><div class="kpi-value">${esc(cir)}</div><div class="kpi-sub">${esc(t.total_citations_verified ?? 0)} ok · ${esc(t.total_citations_stripped ?? 0)} bloqueadas</div></div>
+        <div class="kpi"><div class="kpi-label">EVR Promedio</div><div class="kpi-value">${typeof t.avg_evidence_value_per_resource === "number" ? t.avg_evidence_value_per_resource.toFixed(4) : "—"}</div><div class="kpi-sub">Colección: ${typeof t.collection_evr === "number" ? t.collection_evr.toFixed(4) : "—"}</div></div>
+      `;
+
+      document.getElementById("telemetryMeta").innerHTML = `
+        <div class="subpanel">
+          <h4>Cumplimiento de Reglas</h4>
+          <ul>
+            <li><strong>Regla 5(b) (Búsqueda web / críticas de terceros):</strong> <code>${t.external_retrieval_enabled ? "ENABLED" : "DISABLED"}</code></li>
+            <li><strong>Regla 5(a)(ii) (Recursos públicos citados por el paper):</strong> <code>${t.cited_resource_fetch_enabled ? "ENABLED" : "DISABLED"}</code> (${esc(t.cited_resources_fetched ?? 0)} descargado(s))</li>
+          </ul>
+        </div>
+        <div class="subpanel">
+          <h4>Modelos Realmente Usados</h4>
+          <ul>
+            ${(t.models_actually_used || ["deterministic-local-v1"]).map(m => `<li><code>${esc(m)}</code></li>`).join("")}
+          </ul>
+        </div>
+      `;
+
+      const rows = Array.isArray(t.per_paper_metrics) ? t.per_paper_metrics : [];
+      document.getElementById("telemetryTableBody").innerHTML = rows.length
+        ? rows.map(r => `
+            <tr>
+              <td><code>${esc(r.paper_id)}</code></td>
+              <td>${esc(r.claims)}</td>
+              <td><code>${esc(JSON.stringify(r.verdicts || {}))}</code></td>
+              <td><strong>${esc(r.recommendation)}</strong> (${esc(r.confidence)})</td>
+              <td>${typeof r.citation_integrity_rate === "number" ? (r.citation_integrity_rate * 100).toFixed(1) + "%" : "—"}</td>
+              <td>${typeof r.evr === "number" ? r.evr.toFixed(4) : "—"}</td>
+              <td>${typeof r.runtime_s === "number" ? r.runtime_s.toFixed(2) : "—"}</td>
+              <td>$${typeof r.cost_usd === "number" ? r.cost_usd.toFixed(5) : "0.00000"}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="8" style="color:var(--muted)">Carga un archivo RUN_TELEMETRY.json para ver la tabla completa.</td></tr>`;
+    }
+
+    function renderOsCode(osKey) {
+      currentOs = osKey;
+      document.getElementById("osCodeBlock").textContent = OS_SNIPPETS[osKey] || "";
+    }
+
+    function renderGlossary(query = "") {
+      const q = query.trim().toLowerCase();
+      const items = q
+        ? GLOSSARY_ITEMS.filter(g => g.term.toLowerCase().includes(q) || g.desc.toLowerCase().includes(q))
+        : GLOSSARY_ITEMS;
+      document.getElementById("glossaryGrid").innerHTML = items.length
+        ? items.map(g => `
+            <div class="glossary-card">
+              <div><span class="glossary-term">${esc(g.term)}</span><span class="glossary-pron">${esc(g.pron)}</span></div>
+              <p class="glossary-desc">${esc(g.desc)}</p>
+            </div>
+          `).join("")
+        : `<p style="color:var(--muted);margin:0;">Sin coincidencias para "${esc(query)}".</p>`;
+    }
+
+    function switchTab(tabName) {
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.tab === tabName);
+      });
+      ["dossier", "telemetry", "quickstart", "glossary"].forEach(t => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tabName);
+      });
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("loadError");
+      if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
+    function handleFiles(fileList) {
+      showError("");
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      files.forEach(file => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || ""));
+            if (parsed && typeof parsed === "object" && "evidence_check" in parsed && "main_claims" in parsed) {
+              renderDossier(parsed);
+              document.getElementById("loadedSourceLabel").innerHTML = `Archivo local cargado: <strong>${esc(file.name)}</strong> (Dossier)`;
+              switchTab("dossier");
+            } else if (parsed && typeof parsed === "object" && "per_paper_metrics" in parsed && "total_papers" in parsed) {
+              renderTelemetry(parsed);
+              document.getElementById("loadedSourceLabel").innerHTML = `Archivo local cargado: <strong>${esc(file.name)}</strong> (Telemetría)`;
+              switchTab("telemetry");
+            } else {
+              showError(`El archivo "${file.name}" es JSON válido pero no coincide con el esquema de *_dossier.json ni RUN_TELEMETRY.json.`);
+            }
+          } catch (err) {
+            showError(`No se pudo leer "${file.name}" como JSON válido: ${err.message}`);
+          }
+        };
+        reader.readAsText(file, "utf-8");
+      });
+    }
+
+    // Event wiring
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll("#verdictFilters .filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        currentFilter = btn.dataset.filter;
+        document.querySelectorAll("#verdictFilters .filter-btn").forEach(b => b.classList.toggle("active", b === btn));
+        renderEvidenceChecks();
+      });
+    });
+
+    document.querySelectorAll("#osTabs .filter-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#osTabs .filter-btn").forEach(b => b.classList.toggle("active", b === btn));
+        renderOsCode(btn.dataset.os);
+      });
+    });
+
+    document.getElementById("copyCodeBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(OS_SNIPPETS[currentOs] || "");
+        const btn = document.getElementById("copyCodeBtn");
+        btn.textContent = "¡Copiado!";
+        setTimeout(() => { btn.textContent = "Copiar"; }, 1400);
+      } catch (_) {}
+    });
+
+    document.getElementById("glossarySearch").addEventListener("input", e => renderGlossary(e.target.value));
+
+    const fileInput = document.getElementById("fileInput");
+    document.getElementById("pickBtn").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", e => handleFiles(e.target.files));
+
+    const dropzone = document.getElementById("dropzone");
+    ["dragenter", "dragover"].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.add("dragover"); }));
+    ["dragleave", "drop"].forEach(ev => dropzone.addEventListener(ev, e => { e.preventDefault(); dropzone.classList.remove("dragover"); }));
+    dropzone.addEventListener("drop", e => handleFiles(e.dataTransfer.files));
+
+    document.getElementById("demoBtn").addEventListener("click", () => {
+      showError("");
+      renderDossier(DEMO_DOSSIER);
+      renderTelemetry(DEMO_TELEMETRY);
+      document.getElementById("loadedSourceLabel").innerHTML = "Mostrando: <strong>Demo sintética 100% pública (01_Demo_Paper — Iris CSV, sin datos de Kaggle)</strong>";
+      switchTab("dossier");
+    });
+
+    const themeBtn = document.getElementById("themeToggle");
+    themeBtn.addEventListener("click", () => {
+      const dark = document.documentElement.getAttribute("data-theme") === "dark";
+      document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+      themeBtn.textContent = dark ? "Modo oscuro" : "Modo claro";
+    });
+
+    // Initial render
+    renderDossier(DEMO_DOSSIER);
+    renderTelemetry(DEMO_TELEMETRY);
+    renderOsCode("linux");
+    renderGlossary("");
+  </script>
+</body>
+</html>

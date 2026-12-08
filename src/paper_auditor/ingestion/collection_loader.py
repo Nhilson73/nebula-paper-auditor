@@ -164,14 +164,22 @@ def _extract_title_from_first_page(page: pymupdf.Page, text: str) -> str:
         ]
         if eligible:
             top_sz = max(sz for sz, _ in eligible)
-            # Collect consecutive lines near the top font size (wrapped multi-line titles)
+            min_sz = min(sz for sz, _ in scored_lines)
+            uniform_font = (top_sz - min_sz) < 1.0
+            # Collect consecutive lines near the top font size (wrapped multi-line titles),
+            # or only the first eligible line when the entire page uses a uniform font size.
             title_parts: list[str] = []
             started = False
             for sz, txt in scored_lines:
+                cleaned_hdr = re.sub(r"^\d+(\.\d+)*\.?\s*", "", txt).rstrip(":").strip().lower()
+                if cleaned_hdr in _SECTION_HEADERS:
+                    if started:
+                        break
+                    continue
                 if sz >= top_sz * 0.90 and not _MASTHEAD_RE.match(txt) and txt.lower() not in _GENERIC_PDF_TITLES:
                     title_parts.append(txt)
                     started = True
-                    if sum(len(p) for p in title_parts) > 220:
+                    if uniform_font or len(title_parts) >= 4 or sum(len(p) for p in title_parts) > 220:
                         break
                 elif started:
                     break

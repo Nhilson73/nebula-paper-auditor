@@ -64,7 +64,7 @@ Copy-Item .env.example .env   # Opcional: si no agregas claves API, corre 100% G
 python -m paper_auditor --collection "C:\ruta\a\tu_coleccion" --output .\outputs
 ```
 
-*(En Windows **CMD**, usa `.venv\Scripts\activate.bat` y `copy .env.example .env`. Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`; para desactivar también la descarga de recursos citados por el paper, añade `--no-fetch-resources`, o `--fetch-resources` para activarla en modo determinista. En modo `hybrid`, los jueces solo exportan **`ANTHROPIC_API_KEY`** —modelos `claude-haiku-5-5` y `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
+*(En Windows **CMD**, usa `.venv\Scripts\activate.bat` y `copy .env.example .env`. Puedes cambiar `./outputs` por el nombre de carpeta que prefieras. Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`; para desactivar también la descarga de recursos citados por el paper, añade `--no-fetch-resources`, o `--fetch-resources` para activarla en modo determinista. Para activar el modo `hybrid`, solo exporta **`ANTHROPIC_API_KEY`** —modelos `claude-haiku-5-5` y `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
 
 ### Qué archivos genera automáticamente
 
@@ -114,7 +114,7 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 ## Resultados Reales Medidos sobre la Colección Oficial de 5 Papers (38 archivos, 45.32 MB)
 
-*(Medición final verificada tras PR #1–#20 — auditado adversarialmente por 4 agentes: Google Antigravity, Devin, Claude Code y ChatGPT/Codex. Incluye las 3 etiquetas oficiales confirmadas por el host —`Verified` / `Contradicted` / `Cannot be assessed`—, recuperación segura de recursos públicos citados por cada paper bajo Regla 5(a)(ii) con firewall duro Regla 5(b), anti-DNS-rebinding, anti-SSRF `is_global`, cuerpo PDF íntegro hasta `85k` chars, títulos por tamaño de fuente, OCR local offline opcional con Tesseract, `CitationGuard` blindado contra omisión de negaciones / signos de exponente / `location` libre, guardia PEP 578 con closure inmutable + `HOME` aislado + **207 pruebas automáticas**).*
+*(Medición final verificada tras PR #1–#24 — auditado adversarialmente por 4 agentes: Google Antigravity, Devin, Claude Code y ChatGPT/Codex. Incluye las 3 etiquetas oficiales confirmadas por el host —`Verified` / `Contradicted` / `Cannot be assessed`—, recuperación segura de recursos públicos citados por cada paper bajo Regla 5(a)(ii) con firewall duro Regla 5(b), anti-DNS-rebinding, anti-SSRF `is_global`, cuerpo PDF íntegro hasta `85k` chars, títulos por tamaño de fuente, OCR local offline opcional con Tesseract, `CitationGuard` blindado contra omisión de negaciones / signos de exponente / `location` libre, guardia PEP 578 con closure inmutable + `HOME` aislado + **208 pruebas automáticas**).*
 
 | Modo | Dossiers generados | Scripts en sandbox aprobados | Citas verificadas (interceptadas por `CitationGuard`) | Integridad pre-filtro (`CIR`) | Citas fabricadas en salida | `EVR` prom. | Tiempo total (prom./paper) | Tokens | Costo real (prom./paper) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|

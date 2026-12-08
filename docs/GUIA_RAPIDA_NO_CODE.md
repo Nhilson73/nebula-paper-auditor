@@ -40,7 +40,7 @@ source .venv/bin/activate
 pip install -e .
 
 # 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)
-python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./resultados --mode deterministic
+python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./outputs --mode deterministic
 ```
 
 #### macOS
@@ -51,7 +51,7 @@ source .venv/bin/activate
 pip install -e .
 
 # 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)
-python -m paper_auditor --collection /Users/tu_usuario/carpeta_de_papers --output ./resultados --mode deterministic
+python -m paper_auditor --collection /Users/tu_usuario/carpeta_de_papers --output ./outputs --mode deterministic
 ```
 
 #### Windows (PowerShell)
@@ -62,7 +62,7 @@ py -m venv .venv
 pip install -e .
 
 # 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)
-python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\resultados --mode deterministic
+python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\outputs --mode deterministic
 ```
 *(Si PowerShell bloquea la activación de scripts, abre **Símbolo del sistema / CMD** en su lugar y pega el siguiente bloque:)*
 
@@ -71,10 +71,10 @@ python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\re
 py -m venv .venv
 .venv\Scripts\activate.bat
 pip install -e .
-python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\resultados --mode deterministic
+python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\outputs --mode deterministic
 ```
 
-Al terminar, todos los reportes quedan automáticamente dentro de la carpeta `resultados/`.
+*(Nota para principiantes: si `pip` muestra un aviso diciendo `"A new release of pip is available"`, puedes ignorarlo sin problema. Al terminar, todos los reportes quedan en la carpeta `outputs/` — o en cualquier nombre que elijas después de `--output`.)*
 
 ### Opción B: Sin instalar nada (1 clic en Kaggle o Google Colab)
 Abre el archivo **[`notebooks/run_paper_auditor.ipynb`](../notebooks/run_paper_auditor.ipynb)** en Kaggle Notebooks o Google Colab y presiona **"Run All"**. Instala todo solo, audita los papers y te muestra los dossiers en pantalla.
@@ -101,7 +101,8 @@ mi_coleccion/
 
 ## 4. Cómo leer un Dossier de Revisión (Semáforo Fácil)
 
-Al terminar, abre `resultados/dossiers/<nombre_del_paper>_dossier.md`. Todos los dossiers tienen **siempre las mismas 7 secciones claras**:
+Al terminar, abre `outputs/dossiers/<nombre_del_paper>_dossier.md`.
+*(Los encabezados y textos internos del Dossier se generan en inglés para compatibilidad con la revisión científica internacional y la rúbrica oficial `Verified` / `Contradicted` / `Cannot be assessed`; aquí tienes el significado exacto en español de cada una de las **7 secciones**)*:
 
 1. **Summary (Resumen):** Qué afirma el artículo en **150 palabras o menos**.
 2. **Main Claims (Afirmaciones principales):** Lista numerada con los números clave y su fuente exacta (`archivo | página | frase textual`).
@@ -114,7 +115,7 @@ Al terminar, abre `resultados/dossiers/<nombre_del_paper>_dossier.md`. Todos los
 6. **Questions for the Authors:** Preguntas concretas y accionables que un revisor humano debería hacerle a los autores.
 7. **Recommendation:** Decisión clara (`Accept`, `Minor revision`, `Major revision` o `Reject`) con nivel de confianza (`High`, `Medium`, `Low`).
 
-Al final de la carpeta `resultados/` encontrarás además:
+Al final de la carpeta `outputs/` encontrarás además:
 - **`COLLECTION_SUMMARY.md`**: compara **todos los papers juntos** (estudios que comparten datos, hallazgos contradictorios entre papers y qué evidencia falta).
 - **`reproduction_scripts/`**: los scripts Python reales que el sistema ejecutó para comprobar los números (puedes volver a correrlos tú mismo para verificar).
 - **`_fetched_resources/`** *(opcional)*: cuando un artículo viene solo en PDF y cita datasets o repositorios públicos, aquí se guardan de forma aislada los archivos descargados (tu carpeta original nunca se modifica).
@@ -135,7 +136,7 @@ GEMINI_API_KEY=...
 ```
 Luego corre el mismo comando sin `--mode deterministic`:
 ```bash
-python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./resultados
+python -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./outputs
 ```
 *(Si prefieres activar la recuperación de datos citados también en modo gratuito `$0.00`, añade `--fetch-resources` junto con `--mode deterministic`.)*
 Si alguna llave falla o se queda sin saldo, el sistema continúa: pasa automáticamente al modelo de respaldo o al modo determinista sin costo.

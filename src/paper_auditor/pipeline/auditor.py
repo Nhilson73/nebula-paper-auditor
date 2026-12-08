@@ -146,7 +146,7 @@ def _build_paper_context_digest(
     bundle: PaperBundle,
     det: DeterministicAuditFindings,
     *,
-    max_pdf_chars: int = 24000,
+    max_pdf_chars: int = 85000,
 ) -> str:
     """Compact structured context of paper text, tables, supplements, code, and deterministic checks."""
     parts = [f"PAPER_ID: {bundle.paper_id}", f"TITLE: {bundle.title}"]
@@ -155,13 +155,13 @@ def _build_paper_context_digest(
     if bundle.main_pdf:
         parts.append(
             f"\n=== MAIN PAPER ({bundle.main_pdf.rel_path}, {bundle.main_pdf.num_pages} pages) ===\n"
-            + bundle.main_pdf.full_text(max_chars=max_pdf_chars)
+            + bundle.main_pdf.full_text(max_chars=max_pdf_chars, exclude_references=True)
         )
 
     for spdf in bundle.supplement_pdfs[:3]:
         parts.append(
             f"\n=== SUPPLEMENT PDF ({spdf.rel_path}, {spdf.num_pages} pages) ===\n"
-            + spdf.full_text(max_chars=4500)
+            + spdf.full_text(max_chars=12000, exclude_references=True)
         )
 
     if bundle.tabular_profiles:
@@ -236,7 +236,9 @@ def _extract_deterministic_claims(bundle: PaperBundle, max_claims: int = 8) -> l
         "p=",
         "%",
     )
-    for page in bundle.main_pdf.pages[:10]:
+    for page in bundle.main_pdf.pages:
+        if page.section.lower() == "references":
+            continue
         sents = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", page.text))
         for sent in sents:
             s = sent.strip()

@@ -167,6 +167,7 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 ## Documentación del Proyecto (ES-419, No-Code y Técnica)
 
 - **[Guía Rápida (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)** — Empieza aquí si no programas.
+- **[Visor Interactivo de Dossiers (`docs/index.html`)](./docs/index.html)** — Interfaz visual 100% local en el navegador (arrastra cualquier `*_dossier.json` o `RUN_TELEMETRY.json`; disponible vía GitHub Pages en `https://nhilson73.github.io/nebula-paper-auditor/` al publicar el repo).
 - **[Glosario para Principiantes](./docs/GLOSARIO.md)** — Cada término técnico explicado en lenguaje sencillo (con pronunciación aproximada).
 - **[Política de Recursos y Fórmula EVR](./RESOURCE_POLICY.md)** — Cómo maximizamos rigor con el menor costo posible.
 - **[Arquitectura Técnica](./docs/ARQUITECTURA.md)** — Diagrama completo, sandbox seguro e invariantes anti-alucinación.

@@ -541,8 +541,8 @@ def test_page_number_does_not_create_false_not_supported(tmp_path: Path):
         key: next(ev.verdict for ev in dossiers[0].evidence_check if key in ev.claim)
         for key in ("treatment significantly", "biomarker identified")
     }
-    assert verdict_of["treatment significantly"] != "Not supported"
-    assert verdict_of["biomarker identified"] == "Not supported"
+    assert verdict_of["treatment significantly"] != "Contradicted"
+    assert verdict_of["biomarker identified"] == "Contradicted"
 
 
 # ---------------------------------------------------------------- cross-paper noise

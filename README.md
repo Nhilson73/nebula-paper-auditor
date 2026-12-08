@@ -35,22 +35,36 @@ El objetivo de **Nebula** es llevar ese mismo nivel de rigor científico y traza
 
 ## Inicio Rápido en 1 Solo Comando (Reproducibilidad Total)
 
-Funciona en Linux, macOS, Windows o Kaggle Notebooks (Python 3.11+):
+Funciona en **Linux**, **macOS**, **Windows** o **Kaggle Notebooks** (Python 3.11+). Elige tu sistema, copia y pega:
 
+#### Linux
 ```bash
-# 1. Instalar en un entorno virtual limpio
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
-
-# 2. (Opcional) Configurar llaves API — si omites este paso, corre 100% GRATIS ($0.00)
-cp .env.example .env
-
-# 3. Auditar cualquier colección científica con UN solo comando (Reglas 5.a.i, 5.a.ii y firewall 5.b)
+cp .env.example .env   # Opcional: si no agregas claves API, corre 100% GRATIS ($0.00)
 python -m paper_auditor --collection /ruta/a/tu_coleccion --output ./outputs
 ```
 
-*(Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`; para desactivar también la descarga de recursos citados por el paper, añade `--no-fetch-resources`, o `--fetch-resources` para activarla en modo determinista. En modo `hybrid`, los jueces solo exportan **`ANTHROPIC_API_KEY`** —modelos `claude-haiku-5-5` y `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
+#### macOS
+```zsh
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+cp .env.example .env   # Opcional: si no agregas claves API, corre 100% GRATIS ($0.00)
+python -m paper_auditor --collection /Users/tu_usuario/tu_coleccion --output ./outputs
+```
+
+#### Windows (PowerShell)
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e .
+Copy-Item .env.example .env   # Opcional: si no agregas claves API, corre 100% GRATIS ($0.00)
+python -m paper_auditor --collection "C:\ruta\a\tu_coleccion" --output .\outputs
+```
+
+*(En Windows **CMD**, usa `.venv\Scripts\activate.bat` y `copy .env.example .env`. Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`; para desactivar también la descarga de recursos citados por el paper, añade `--no-fetch-resources`, o `--fetch-resources` para activarla en modo determinista. En modo `hybrid`, los jueces solo exportan **`ANTHROPIC_API_KEY`** —modelos `claude-haiku-5-5` y `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
 
 ### Qué archivos genera automáticamente
 

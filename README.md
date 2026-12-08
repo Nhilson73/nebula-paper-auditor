@@ -13,9 +13,9 @@ Casi todas las herramientas de IA sobre artículos científicos hacen lo mismo: 
 
 **Nebula Paper Auditor hace lo contrario:** actúa como un **revisor científico riguroso y reproducible**. Le entregas una carpeta con artículos científicos (`.pdf`), sus tablas (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.rda` de R), suplementos y código (`.py`, `.R`, `.ipynb`), y el sistema —**sin conectarse nunca a internet ni buscar en la web**— hace 5 cosas automáticamente:
 
-1. **Lee todos los documentos y datos locales** (incluidos Excel pesados de 23 MB, archivos antiguos `.xls` y binarios `.rda` de R) registrando páginas, secciones y huellas digitales `SHA-256`.
+1. **Lee todos los documentos y datos locales** (incluidos artículos extensos de hasta 85,000 caracteres sin cortar resultados al omitir la bibliografía, títulos recuperados por tamaño de fuente, PDFs escaneados antiguos mediante OCR local 100% offline con Tesseract cuando está disponible, Excel pesados de 23 MB, `.xls` heredados y binarios `.rda` de R) registrando páginas, secciones y huellas digitales `SHA-256`.
 2. **Re-ejecuta el análisis en un laboratorio aislado (*sandbox*)**: corre el código incluido por los autores y además genera y ejecuta scripts Python reproducibles para recalcular conteos, porcentajes, pruebas estadísticas y revisar si existen erratas publicadas.
-3. **Bloquea cualquier cita inventada (`CitationGuard`)**: antes de escribir el reporte final, cada cita (`paper_id | archivo | página/hoja/línea | frase literal`) se verifica de forma determinista contra los archivos originales. Si una frase no existe textualmente, se elimina. **0% citas inventadas.**
+3. **Bloquea cualquier cita inventada (`CitationGuard`)**: antes de escribir el reporte final, cada cita (`paper_id | archivo | página/hoja/línea | frase literal`) se verifica de forma determinista contra los archivos originales (preservando signos, decimales y operadores matemáticos `≤`/`⩽`/`≥`/`⩾`/`≠`). Si una frase no existe textualmente, se elimina. **0% citas inventadas.**
 4. **Distingue honestamente lo que NO se puede verificar**: si faltan los datos crudos o el código, nunca adivina ni "rellena" — marca explícitamente la afirmación como **`Cannot be assessed`** y separa los **problemas documentados** de la **información faltante**.
 5. **Genera un Dossier completo por paper + un Resumen de toda la colección**, incluyendo estudios que comparten datos, hallazgos contradictorios y el puntaje de eficiencia **`EVR`** (*Evidence Value per Resource*).
 
@@ -29,7 +29,7 @@ Casi todas las herramientas de IA sobre artículos científicos hacen lo mismo: 
 
 Un centro de investigación con presupuesto millonario tiene equipos enteros para auditar papers, validar tablas y re-ejecutar estadísticas. Un investigador universitario en Latinoamérica, una cooperativa agrícola rural, un hospital regional o un estudiante independiente **no tiene ese equipo**.
 
-El objetivo de **Nebula** es llevar ese mismo nivel de rigor científico y trazabilidad verificable a cualquier persona, **incluso con $0 de presupuesto** (modo `deterministic` 100% local y gratuito) o por **~10 centavos de dólar por paper** (modo `hybrid` con reproducción computacional completa). Las decisiones quedan documentadas y cada cita se verifica de forma literal antes de mostrarla.
+El objetivo de **Nebula** es llevar ese mismo nivel de rigor científico y trazabilidad verificable a cualquier persona, **incluso con $0 de presupuesto** (modo `deterministic` 100% local y gratuito) o por **~12 centavos de dólar por paper** (modo `hybrid` con reproducción computacional completa). Las decisiones quedan documentadas y cada cita se verifica de forma literal antes de mostrarla.
 
 ---
 
@@ -99,21 +99,21 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 
 ## Resultados Reales Medidos sobre la Colección Oficial de 5 Papers (38 archivos, 45.32 MB)
 
-*(Medición final tras PR #1 + PR #5 + PR #6: `CitationGuard` estricto por tokens completos con soporte de guiones compuestos `_HYPHEN_BREAK` + lectura de hojas Excel pequeñas + `header_row_index` + guardia PEP 578 `_RUNTIME_GUARD` + 86 pruebas automáticas).*
+*(Medición final verificada tras PR #1–#12: cuerpo PDF completo hasta `85k` chars omitiendo `References` + títulos recuperados por tamaño de fuente + `CitationGuard` estricto por tokens completos con guiones compuestos `_HYPHEN_BREAK` y desigualdades Unicode `≤`/`⩽`/`≥`/`⩾`/`≠` + OCR local 100% offline con Tesseract para escaneos + guardia PEP 578 `_RUNTIME_GUARD` + **93 pruebas automáticas**).*
 
 | Modo | Dossiers generados | Scripts en sandbox aprobados | Citas verificadas (interceptadas por `CitationGuard`) | Integridad pre-filtro (`CIR`) | Citas fabricadas en salida | `EVR` prom. | Tiempo total | Tokens | Costo real (USD) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **95 (3 bloqueadas)** | **96.9%** | **0** | **0.1135** | **177.46 s** | 308,191 | **$0.534** (~$0.11/paper) |
+| **`hybrid`** (`claude-haiku-5-5` + `claude-sonnet-5`) | **5 / 5** | **10 / 10** | **96 (4 bloqueadas)** | **96.0%** | **0** | **0.0982** | **168.24 s** | 393,123 | **$0.622** (~$0.12/paper) |
 | **`deterministic`** (100% offline, sin API keys) | **5 / 5** | **5 / 5** | **60 (0 bloqueadas)** | **100.0%** | **0** | **12.0000** | **33.65 s** | 0 | **$0.000** |
 
-*Nota metodológica:* bajo el `CitationGuard` estricto por tokens completos, **3 de los 5 papers alcanzaron `CIR = 100.0%`** (Meigs, Cohen y Mathys) y el guardia interceptó únicamente **3 citas no literales** en toda la colección antes de escribir los dossiers (degradando automáticamente cualquier afirmación sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**.
+*Nota metodológica:* bajo el `CitationGuard` estricto por tokens completos y lectura de cuerpo íntegro (`85k` chars), **5/5 títulos reales fueron recuperados automáticamente**, **3 de los 5 papers alcanzaron `CIR = 100.0%`** (Meigs, Strittmatter y Parsons) y el guardia interceptó únicamente **4 citas no literales** en toda la colección antes de escribir los dossiers (degradando automáticamente cualquier afirmación sin soporte literal a `Cannot be assessed`), garantizando **0 citas fabricadas en salida**. Adicionalmente, el sistema fue sometido a stress-testing sobre **10 PDFs reales adicionales** de 6 disciplinas (fermentación agrícola, física matemática de 55 páginas, teoría de tipos homotópica y fotocopias escaneadas de 1980/1982/1995).
 
 ### Hallazgos reales que el sistema verificó computacionalmente por sí solo
-- **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata oficial en `supplements/correction.pdf` (Tabla 2 `rs864745` `P = 4.6×10⁻⁵` y error en curvas de Figura 1A), verificó Tabla 3 y Figura 1B (**`CIR 100.0%`**, `EVR 0.1443`), y marcó los datos individuales restringidos de Framingham como no reproducibles sin datos crudos.
-- **`02_Cohen_2018_CancerSEEK` (Science):** Con la detección automática de encabezados Excel (`header_row_index`) y el soporte de guiones compuestos (`61-\namplicon`), procesó las 11 hojas de `supplementary_tables_S1_to_S11.xlsx` con **`CIR 100.0%`**, `EVR 0.1039`, detectó discrepancias de conteo en tablas suplementarias (`Not supported`) y señaló la ausencia del código del clasificador.
-- **`03_Strittmatter_1993_APOE_Alzheimers` (PNAS):** Recalculó la prueba Z de dos proporciones desde los datos del propio artículo (`0.50 ± 0.06` vs `0.16 ± 0.03`), obteniendo **`Z = 5.07`** frente al **`Z = 2.44, P = 0.014`** reportado (`Not supported`), verificó la Tabla 1 exacta (`CIR 94.4%`, `EVR 0.1413`) y marcó la microscopía cualitativa como `Cannot be assessed`.
-- **`04_Parsons_2008_Glioblastoma` (Science):** Cargó el objeto binario de R `data/ParsonsGBM08.rda` mediante `rdata`, verificó supervivencia `IDH1` (Fig. 2) y Tabla 2 (`CIR 90.0%`, `EVR 0.1056`), y detectó discrepancias entre los conteos crudos en `GeneAlterGBM` y los totales resumidos en el texto (`Not supported`).
-- **`05_Mathys_2019_Alzheimers_Single_Cell` (Nature):** Procesó las 32 hojas de los 8 archivos Excel (incluidos `supplementary_table_02.xlsx` de 23 MB y el `.xls` antiguo) con **`CIR 100.0%`**, verificó metadatos y conteos DEG por tipo celular, y confirmó programáticamente el orden invertido de columnas Y–Z señalado en `supplements/author_correction.pdf`.
+- **`01_Meigs_2008_Type_2_Diabetes` (NEJM):** Detectó la errata oficial en `supplements/correction.pdf` (Tabla 2 `rs864745` `P = 4.6×10⁻⁵` y error en curvas de Figura 1A), verificó Tabla 3 y Figura 1B (**`CIR 100.0%`**, `EVR 0.1178`), y marcó los datos individuales restringidos de Framingham como no reproducibles sin datos crudos.
+- **`02_Cohen_2018_CancerSEEK` (Science):** Con detección automática de encabezados Excel (`header_row_index`) y guiones compuestos (`61-\namplicon`), procesó las 11 hojas de `supplementary_tables_S1_to_S11.xlsx` (`CIR 95.5%`, `EVR 0.0893`) y detectó la brecha crítica donde Tabla S4 omite la cohorte completa de 812 controles sanos necesaria para verificar la especificidad (`7/812`).
+- **`03_Strittmatter_1993_APOE_Alzheimers` (PNAS):** Recalculó la prueba Z de dos proporciones desde los datos del propio artículo (`0.50 ± 0.06` vs `0.16 ± 0.03`), obteniendo **`Z = 5.07`** frente al **`Z = 2.44, P = 0.014`** reportado (`Not supported`), verificó la Tabla 1 exacta (**`CIR 100.0%`**, `EVR 0.1408`) y marcó la microscopía cualitativa como `Cannot be assessed`.
+- **`04_Parsons_2008_Glioblastoma` (Science):** Cargó el objeto binario de R `data/ParsonsGBM08.rda` mediante `rdata`, verificó supervivencia `IDH1` y Tabla 2 (**`CIR 100.0%`**, `EVR 0.1097`), y detectó la discrepancia entre el texto (`22` tumores, `5` mutados en `IDH1`) y los objetos de datos suministrados (`23` muestras, `4` mutados en `IDH1`).
+- **`05_Mathys_2019_Alzheimers_Single_Cell` (Nature):** Procesó las 32 hojas de los 8 archivos Excel (incluidos `supplementary_table_02.xlsx` de 23 MB y el `.xls` heredado, `CIR 86.4%`, `EVR 0.0334`), detectó el erratum de columnas intercambiadas en Supplementary Table 2 y señaló la discrepancia no resuelta de conteos DEG (`1,031` reportados frente a `3,772` en tablas crudas).
 
 ---
 
@@ -126,7 +126,7 @@ Cada dossier y cada colección calcula automáticamente dos métricas auditables
 | Extracción rápida y síntesis de código Python | `anthropic/claude-haiku-5-5` (Anthropic API vía LiteLLM) | Extracción de afirmaciones principales y generación de scripts reproducibles (`$0.10 / 1M` tokens de entrada) |
 | Auditoría científica profunda y síntesis de colección | `anthropic/claude-sonnet-5` (Anthropic API vía LiteLLM) | Crítica metodológica, detección de errores sembrados, veredictos y recomendaciones (`$2.00 / 1M` tokens de entrada) |
 | Cadena de respaldo automática | `anthropic/claude-sonnet-4-6` → `gemini/gemini-3.5-flash-lite` → Motor determinista local (`$0.00`) | Garantiza 0 caídas y 100% de cobertura de dossiers |
-| Parseo local y sandbox estadístico | `PyMuPDF`, `pandas`, `python-calamine` (motor Rust), `xlrd`, `openpyxl`, `rdata`, `scipy`, `scikit-learn`, `python-docx`, `rank-bm25` | Lectura offline de PDF/Excel/CSV/R/DOCX/código y ejecución aislada |
+| Parseo local, OCR offline y sandbox estadístico | `PyMuPDF` (+ `Tesseract OCR` local opcional sin red), `pandas`, `python-calamine` (motor Rust), `xlrd`, `openpyxl`, `rdata`, `scipy`, `scikit-learn`, `python-docx`, `rank-bm25` | Lectura offline de PDF (incluidos escaneos), Excel/CSV/R/DOCX/código y ejecución aislada |
 
 ---
 

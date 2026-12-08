@@ -62,6 +62,8 @@ mi_coleccion/
     └── paper.pdf
 ```
 
+> **¿Tienes PDFs antiguos escaneados (imagen)?** Si tu equipo o entorno tiene `tesseract` instalado localmente, el sistema aplica **OCR sin internet** de forma automática y te avisa en el reporte; si no está instalado, declara honestamente `Cannot be assessed` sin inventar texto ni gastar créditos.
+
 ---
 
 ## 4. Cómo leer un Dossier de Revisión (Semáforo Fácil)

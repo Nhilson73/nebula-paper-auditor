@@ -27,8 +27,8 @@ Heredados de la Capa 1 universal de **Nebula Origin Intelligence™**:
 
 1. **Sin cita literal verificada, no pasa el filtro (`CitationGuard`):**
    - Cada `Citation` (`paper_id`, `file`, `page`/`sheet`/`line`, `quote`) se valida de forma determinista contra el índice local en [`citation_guard.py`](../src/paper_auditor/verification/citation_guard.py).
-   - La frase citada debe aparecer **literal y en el mismo orden** en el archivo. Solo se toleran mayúsculas, espacios, ligaduras (`ﬁ`), comillas/guiones tipográficos, guiones al final de línea (se aceptan unida, `downregu-` + `lated` → `downregulated`, o compuesta, `rank-` + `sum` → `rank-sum`; entre dos números el guion es un rango, `12-` + `15` → `12-15`) y elipsis `...` entre fragmentos literales. Una cita con números cambiados o con texto inventado al final se elimina.
-   - En tablas, la frase se busca en encabezados, filas de muestra, resúmenes e IDs indexados. En código, el rango `line_start`–`line_end` debe existir completo.
+   - La frase citada debe aparecer **literal y en el mismo orden** en el archivo. Solo se toleran mayúsculas, espacios, ligaduras (`ﬁ`), comillas/guiones tipográficos, variantes tipográficas equivalentes de desigualdad (`≤`/`⩽`/`<=`, `≥`/`⩾`/`>=`, `≠`/`!=` — bloqueando siempre inversiones de sentido como `≤` por `≥`), guiones al final de línea (se aceptan unida, `downregu-` + `lated` → `downregulated`, o compuesta, `rank-` + `sum` → `rank-sum`; entre dos números el guion es un rango, `12-` + `15` → `12-15`) y elipsis `...` entre fragmentos literales. Una cita con números cambiados, desigualdades invertidas o texto inventado al final se elimina.
+   - En tablas, la frase se busca en encabezados, filas de muestra, resúmenes e IDs indexados (y en todas las filas crudas si el archivo es pequeño: CSV ≤ 256 KB o Excel ≤ 200 filas por hoja). En código, el rango `line_start`–`line_end` debe existir completo.
    - Si el número de página está corrido, se reubica automáticamente a la página real verificada. Si el archivo o la frase no existen, la cita se elimina y se registra en `stripped_unverified_citations`.
    - Si una afirmación marcada como `Supported` o `Partially supported` queda sin citas verificadas, el sistema la degrada obligatoriamente a **`Cannot be assessed`**.
 2. **Aislamiento total de red y seguridad del Sandbox (2 capas):**
@@ -39,7 +39,7 @@ Heredados de la Capa 1 universal de **Nebula Origin Intelligence™**:
 3. **Separación estricta de problemas vs. faltantes:**
    - El esquema Pydantic [`ReportingGaps`](../src/paper_auditor/schemas.py) obliga a separar `documented_problems` (errores verificados, erratas oficiales, discrepancias numéricas) de `missing_information` (código o datos crudos no provistos).
 4. **Cobertura 100% garantizada sin caídas:**
-   - Ningún fallo de red, cuota o formato puede dejar un paper sin dossier: cada paper corre protegido por una cascada de fallback (`claude-sonnet-5 → claude-sonnet-4-6 → gemini-3.5-flash-lite → motor determinista local $0.00`).
+   - Ningún fallo de red, cuota, control bytes o formato puede dejar un paper sin dossier: cada paper corre protegido por parsing JSON tolerante (`strict=False` como respaldo) y una cascada de fallback (`claude-sonnet-5 → claude-sonnet-4-6 → gemini-3.5-flash-lite → motor determinista local $0.00`), más un fast-path `$0.00` si un PDF escaneado queda sin capa de texto cuando no hay OCR local.
 5. **Auditoría cuantitativa completa (`RUN_TELEMETRY.json`):**
    - Cada ejecución registra modelos configurados vs. realmente usados, latencia, tokens, costo USD estimado, `CIR` (*Citation Integrity Rate*) y `EVR` (*Evidence Value per Resource*).
 
@@ -53,15 +53,16 @@ src/paper_auditor/
 ├── config.py                    # Configuración Pydantic Settings (Regla 6b: allow_external_retrieval=False)
 ├── schemas.py                   # Contratos Pydantic v2 exactos para la rúbrica de 7 secciones + EVR/CIR
 ├── ingestion/
-│   └── collection_loader.py     # Carga paralela: PDF, Excel (calamine Rust), CSV/TSV, R (.rda), DOCX, código
+│   ├── collection_loader.py     # Carga paralela: PDF (cuerpo 85k sin References, títulos por fuente, OCR offline thread-safe con _OCR_LOCK), Excel (calamine Rust), CSV/TSV, R (.rda), DOCX, código
+│   └── tables.py                # Promoción automática de filas de encabezado (header_row_index) en hojas Excel/CSV con títulos arriba
 ├── llm/
-│   └── gateway.py               # Gateway model-agnostic con LiteLLM, streaming, raw_decode y fallback cero-caídas
+│   └── gateway.py               # Gateway model-agnostic con LiteLLM, streaming, raw_decode, fallback JSON tolerante y cero-caídas
 ├── verification/
-│   ├── sandbox.py               # Guardia AST, sandbox subprocess, escáner aritmético/p-values y detector de erratas
-│   ├── citation_guard.py        # Verificador determinista literal 0% alucinaciones
-│   └── cross_paper.py           # Detección de datos compartidos (SHA-256, columnas/IDs, cohortes) y conflictos
+│   ├── sandbox.py               # Guardia AST + PEP 578, sandbox subprocess (.py/.R/.ipynb), escáner aritmético/p-values y detector de erratas
+│   ├── citation_guard.py        # Verificador determinista literal 0% alucinaciones (guiones _HYPHEN_BREAK, desigualdades Unicode y tablas)
+│   └── cross_paper.py           # Detección de datos compartidos (SHA-256, columnas/IDs, cohortes) y conflictos deduplicados
 └── pipeline/
-    ├── auditor.py               # Orquestador híbrido de 3 fases + cálculo oficial EVR/CIR
+    ├── auditor.py               # Orquestador híbrido de 3 fases, fast-path 0-text y cálculo oficial EVR/CIR
     └── renderer.py              # Generador limpio de Markdown (Dossiers + Collection Summary)
 ```
 

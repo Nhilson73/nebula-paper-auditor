@@ -1,19 +1,19 @@
-# AGENTS.md — Reglas de colaboración entre agentes (Antigravity + Devin)
+# AGENTS.md — Reglas de colaboración entre agentes (Antigravity, Devin, Claude Code y Codex/ChatGPT)
 
-Este archivo lo leen **todos los agentes** (Google Antigravity, Devin y cualquier otro) antes de empezar una tarea en `nebula-paper-auditor`. Su objetivo: **sinergia sin trabajo duplicado, sin conflictos de Git y sin fuga de credenciales o datos.**
+Este archivo lo leen **todos los agentes** (Google Antigravity, Devin, Claude Code, ChatGPT/Codex y cualquier otro) antes de empezar una tarea en `nebula-paper-auditor`. Su objetivo: **sinergia sin trabajo duplicado, sin conflictos de Git y sin fuga de credenciales o datos.**
 
 ## 1. Roles
 
 | Agente | Rol | Qué hace | Qué NO hace |
 |---|---|---|---|
-| **Google Antigravity** | Guardián e integrador | Define interfaces y esquemas, corre la colección real de Kaggle en el entorno local, revisa los PRs, actualiza cifras reales y hace el *merge* a `main`. | Subir datos de Kaggle al repo; empujar commits a ramas `devin/*`. |
-| **Devin** | Desarrollador de soporte | Escribe código, pruebas y correcciones en `src/paper_auditor/` y `tests/`, siempre con **datos sintéticos**. Abre PRs y corrige lo que señale la revisión automática en sus propios PRs. | Hacer *merge*; usar credenciales de Kaggle; empujar a `main` o a ramas `antigravity/*`. |
+| **Google Antigravity** | Guardián e integrador | Define interfaces y esquemas, corre la colección real de Kaggle en el entorno local, revisa los PRs, actualiza cifras reales y hace el *merge* a `main`. | Subir datos de Kaggle al repo; empujar commits a ramas de otros agentes. |
+| **Devin / Claude Code / Codex** | Soporte y auditoría adversarial | Escriben código, pruebas, revisiones adversariales y correcciones en `src/paper_auditor/` y `tests/`, siempre con **datos sintéticos**. Abren PRs en su propia rama y corrigen hallazgos de revisión. | Hacer *merge*; usar credenciales de Kaggle; empujar a `main` o a ramas de otro agente. |
 
 ## 2. Ramas y Pull Requests
 
 1. **Nadie empuja directo a `main`.** Todo entra por PR.
 2. **Solo Antigravity hace el *merge*** a `main` (con la cuenta del dueño del repo), después de validar con la colección real.
-3. Ramas: `devin/<tema>` para Devin y `antigravity/<tema>` para Antigravity.
+3. Ramas por agente: `antigravity/<tema>`, `devin/<tema>`, `claude/<tema>` o `codex/<tema>`.
 4. **Un solo escritor por rama.** Si necesitas un cambio en la rama del otro agente, pídelo con un comentario en su PR; no empujes commits ahí.
 5. Antes de empezar, revisa las ramas y PRs abiertos (`git fetch && git branch -r`, pestaña *Pull requests*) para no repetir algo que ya está en curso.
 

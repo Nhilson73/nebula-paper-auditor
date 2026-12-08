@@ -160,7 +160,11 @@ class HybridLLMGateway:
                 except (ValueError, KeyError, TypeError, AttributeError):
                     cost = 0.0
 
-                parsed = schema.model_validate_json(_extract_json(content))
+                raw_json = _extract_json(content)
+                try:
+                    parsed = schema.model_validate_json(raw_json)
+                except Exception:  # noqa: BLE001
+                    parsed = schema.model_validate(json.loads(raw_json, strict=False))
                 self.models_used.add(model)
                 self.total_tokens += tokens
                 self.total_cost_usd += cost

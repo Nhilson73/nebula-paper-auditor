@@ -494,8 +494,20 @@ async def audit_single_paper(
             det.reproduction_script, encoding="utf-8"
         )
 
-    # Fast path: deterministic offline mode OR no live LLM keys configured
-    if not gateway.has_live_llm("extraction") and not gateway.has_live_llm("verification"):
+    # Fast path: deterministic offline mode, no live LLM keys, OR unreadable 0-text PDF with no data/code
+    main_pdf_chars = (
+        sum(len(pg.text.strip()) for pg in bundle.main_pdf.pages) if bundle.main_pdf else 0
+    )
+    has_only_unreadable_pdf = (
+        main_pdf_chars < 40
+        and not bundle.tabular_profiles
+        and not bundle.code_files
+        and not bundle.supplement_pdfs
+    )
+    if (
+        (not gateway.has_live_llm("extraction") and not gateway.has_live_llm("verification"))
+        or has_only_unreadable_pdf
+    ):
         dossier = _build_deterministic_dossier(bundle, det, settings, time.perf_counter() - t0)
         verified_count = sum(len(ev.citations) for ev in dossier.evidence_check)
         return dossier, verified_count

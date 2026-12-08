@@ -7,6 +7,8 @@ import hashlib
 import json
 import logging
 import re
+import shutil
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -120,6 +122,14 @@ def _is_suspicious_pdf_title(raw: str) -> bool:
     )
 
 
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\t]")
+
+
+def _sanitize_pdf_text(raw: str) -> str:
+    """Replace stray non-newline control bytes and tabs from legacy/math PDF fonts with spaces."""
+    return _CTRL_CHARS_RE.sub(" ", raw or "")
+
+
 def _extract_title_from_first_page(page: pymupdf.Page, text: str) -> str:
     """Recover the paper title from page 1 using largest-font spans, falling back to text lines."""
     try:
@@ -135,7 +145,7 @@ def _extract_title_from_first_page(page: pymupdf.Page, text: str) -> str:
             spans = line.get("spans", [])
             if not spans:
                 continue
-            line_text = "".join(s.get("text", "") for s in spans).strip()
+            line_text = _sanitize_pdf_text("".join(s.get("text", "") for s in spans)).strip()
             line_text = re.sub(r"\s+", " ", line_text)
             if len(line_text) < 4:
                 continue
@@ -169,11 +179,13 @@ def _extract_title_from_first_page(page: pymupdf.Page, text: str) -> str:
             if not _is_suspicious_pdf_title(candidate):
                 return candidate[:240]
 
-    # Fallback to plain text line scan
+    # Fallback to plain text line scan (also catches OCR'd scanned pages)
     first_lines = [
-        ln.strip()
+        re.sub(r"\s+", " ", _sanitize_pdf_text(ln)).strip()
         for ln in text.splitlines()
-        if len(ln.strip()) > 15 and not _is_suspicious_pdf_title(ln.strip())
+        if len(ln.strip()) > 12
+        and not _is_suspicious_pdf_title(re.sub(r"\s+", " ", _sanitize_pdf_text(ln)).strip())
+        and not re.fullmatch(r"[\d\W]+", ln.strip())
     ]
     if first_lines:
         return first_lines[0][:240]
@@ -197,6 +209,7 @@ class PdfDocumentIndex:
     title: str
     num_pages: int
     pages: list[PdfPageContent] = field(default_factory=list)
+    ocr_pages: int = 0
 
     def full_text(self, max_chars: int = 85000, *, exclude_references: bool = True) -> str:
         """Return page-annotated text preserving Results/Discussion/Tables within context budget.
@@ -327,21 +340,52 @@ def _detect_section(text: str, current: str) -> str:
     return current
 
 
-def parse_pdf(path: Path, rel_path: str, max_pages: int = 60) -> PdfDocumentIndex:
+_OCR_LOCK = threading.Lock()
+
+
+def parse_pdf(
+    path: Path,
+    rel_path: str,
+    max_pages: int = 60,
+    *,
+    enable_ocr: bool = True,
+    max_ocr_pages: int = 25,
+    ocr_dpi: int = 180,
+) -> PdfDocumentIndex:
     file_hash = sha256_file(path)
     doc = pymupdf.open(path)
     total_pages = len(doc)
-    raw_title = (doc.metadata.get("title") or "").strip()
+    raw_title = _sanitize_pdf_text((doc.metadata.get("title") or "").strip())
     title = "" if _is_suspicious_pdf_title(raw_title) else raw_title
     pages: list[PdfPageContent] = []
     current_section = "Abstract"
+    ocr_available = enable_ocr and shutil.which("tesseract") is not None
+    ocr_pages_done = 0
 
     for idx in range(min(total_pages, max_pages)):
         page = doc[idx]
         p_num = idx + 1
         raw_page_text = page.get_text("text") or ""
-        # Replace stray non-whitespace control bytes (e.g. Type-3 math font \x02 for Ω) with spaces
-        text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", raw_page_text)
+        text = _sanitize_pdf_text(raw_page_text)
+
+        # Offline Tesseract OCR fallback ONLY for scanned raster image pages with empty text layer
+        if (
+            len(text.strip()) < 20
+            and ocr_available
+            and ocr_pages_done < max_ocr_pages
+            and page.get_images()
+        ):
+            try:
+                with _OCR_LOCK:
+                    tp = page.get_textpage_ocr(dpi=ocr_dpi, full=True)
+                    ocr_raw = page.get_text("text", textpage=tp) or ""
+                ocr_text = _sanitize_pdf_text(ocr_raw)
+                if len(ocr_text.strip()) >= 20:
+                    text = ocr_text
+                    ocr_pages_done += 1
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Offline OCR failed on %s page %d: %s", rel_path, p_num, exc)
+
         if p_num == 1 and not title:
             title = _extract_title_from_first_page(page, text)
         current_section = _detect_section(text, current_section)
@@ -373,6 +417,7 @@ def parse_pdf(path: Path, rel_path: str, max_pages: int = 60) -> PdfDocumentInde
         title=title or path.stem,
         num_pages=total_pages,
         pages=pages,
+        ocr_pages=ocr_pages_done,
     )
 
 
@@ -612,6 +657,11 @@ def _text_layer_warning(pdf_idx: PdfDocumentIndex) -> str | None:
         return (
             f"PDF {pdf_idx.rel_path} has no extractable text layer ({len(pdf_idx.pages)} pages, "
             f"{chars} characters); it is likely a scanned image and offline OCR is not available."
+        )
+    if pdf_idx.ocr_pages > 0:
+        return (
+            f"Offline Tesseract OCR was applied to {pdf_idx.ocr_pages}/{len(pdf_idx.pages)} "
+            f"scanned page(s) in {pdf_idx.rel_path} (minor OCR glyph noise possible)."
         )
     return None
 

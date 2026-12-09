@@ -1876,11 +1876,15 @@
           <div class="kpi-value">🟢${counts.Verified} · 🔴${counts.Contradicted} · ⚪${counts["Cannot be assessed"]}</div>
           <div class="kpi-sub">${esc(tr.kpis.claimsEvaluated(checks.length))}</div>
         </div>
-        <div class="kpi kpi-metric">
-          <div class="kpi-label">${esc(tr.kpis.cir)}</div>
-          <div class="kpi-value">${m.cir100.toFixed(1)}<span class="kpi-max">/ 100</span></div>
-          <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.cir100)}" style="width:${Math.min(100, m.cir100).toFixed(1)}%"></div></div>
-          <div class="kpi-sub">${esc(tr.kpis.cirSub(m.verifiedCitesCount, m.stripped))}</div>
+        <div class="kpi kpi-rec-${recTone}">
+          <div class="kpi-label">${esc(tr.kpis.rec)}</div>
+          <div class="kpi-value val-${recTone}">${recDot} ${esc(translateDecision(rec.decision))}</div>
+          <div class="kpi-sub">${esc(tr.kpis.confLabel(translateConfidence(rec.confidence)))}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">${esc(tr.kpis.timeCost)}</div>
+          <div class="kpi-value">${esc(rtVal)}</div>
+          <div class="kpi-sub">${esc(costVal)} · ${esc((d.tokens_used ?? 0).toLocaleString())} tokens</div>
         </div>
         <div class="kpi kpi-metric">
           <div class="kpi-label">${esc(tr.kpis.quality)}</div>
@@ -1889,20 +1893,16 @@
           <div class="kpi-sub">${esc(tr.kpis.qualitySub(m.sandboxPassed, m.sandboxTotal))}</div>
         </div>
         <div class="kpi kpi-metric">
+          <div class="kpi-label">${esc(tr.kpis.cir)}</div>
+          <div class="kpi-value">${m.cir100.toFixed(1)}<span class="kpi-max">/ 100</span></div>
+          <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.cir100)}" style="width:${Math.min(100, m.cir100).toFixed(1)}%"></div></div>
+          <div class="kpi-sub">${esc(tr.kpis.cirSub(m.verifiedCitesCount, m.stripped))}</div>
+        </div>
+        <div class="kpi kpi-metric">
           <div class="kpi-label">${esc(tr.kpis.evr)}</div>
           <div class="kpi-value">${m.evrPctOfCeiling.toFixed(1)}<span class="kpi-max">/ 100</span></div>
           <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.evrPctOfCeiling)}" style="width:${Math.min(100, m.evrPctOfCeiling).toFixed(1)}%"></div></div>
           <div class="kpi-sub">${esc(tr.kpis.evrSub(m.evrActual.toFixed(4), m.evrMaxThisRun.toFixed(4)))}</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label">${esc(tr.kpis.timeCost)}</div>
-          <div class="kpi-value">${esc(rtVal)}</div>
-          <div class="kpi-sub">${esc(costVal)} · ${esc((d.tokens_used ?? 0).toLocaleString())} tokens</div>
-        </div>
-        <div class="kpi kpi-rec-${recTone}">
-          <div class="kpi-label">${esc(tr.kpis.rec)}</div>
-          <div class="kpi-value val-${recTone}">${recDot} ${esc(translateDecision(rec.decision))}</div>
-          <div class="kpi-sub">${esc(tr.kpis.confLabel(translateConfidence(rec.confidence)))}</div>
         </div>
       `;
 

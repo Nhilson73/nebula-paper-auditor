@@ -54,9 +54,11 @@ pip install -e .
 python -m paper_auditor --collection /Users/tu_usuario/carpeta_de_papers --output ./outputs --mode deterministic
 ```
 
-#### Windows (PowerShell)
+#### Windows (PowerShell o Git Bash)
+> **¿Cómo abrir la terminal dentro de la carpeta en Windows?** Extrae primero el `.zip` (clic derecho → *Extraer todo...*), entra a la carpeta descomprimida, haz clic en la **barra de dirección** de arriba, escribe `powershell` y presiona **Enter** *(o haz clic derecho en un espacio vacío → **Open Git Bash here**)*.
+
 ```powershell
-# 1) Instalar (solo la primera vez)
+# PowerShell — 1) Instalar (solo la primera vez)
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e .
@@ -64,7 +66,7 @@ pip install -e .
 # 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)
 python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\outputs --mode deterministic
 ```
-*(Si PowerShell bloquea la activación de scripts, abre **Símbolo del sistema / CMD** en su lugar y pega el siguiente bloque:)*
+*(Si usas **Git Bash**, usa `source .venv/Scripts/activate` en lugar de `Activate.ps1`. Si PowerShell bloquea scripts, escribe `cmd` + Enter y pega el siguiente bloque:)*
 
 #### Windows (Símbolo del sistema / CMD)
 ```bat

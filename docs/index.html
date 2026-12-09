@@ -319,6 +319,21 @@
     .kpi.kpi-metric {
       border-top: 3px solid var(--accent);
     }
+    .kpi.kpi-rec-contradicted {
+      border-top: 3px solid var(--contradicted);
+      background: linear-gradient(180deg, var(--contradicted-bg), var(--surface) 65%);
+    }
+    .kpi.kpi-rec-verified {
+      border-top: 3px solid var(--verified);
+      background: linear-gradient(180deg, var(--verified-bg), var(--surface) 65%);
+    }
+    .kpi.kpi-rec-cannot {
+      border-top: 3px solid var(--warn);
+      background: linear-gradient(180deg, var(--warn-bg), var(--surface) 65%);
+    }
+    .kpi-value.val-contradicted { color: var(--contradicted); }
+    .kpi-value.val-verified { color: var(--verified); }
+    .kpi-value.val-cannot { color: var(--warn); }
     .kpi-label {
       font-size: 0.72rem;
       text-transform: uppercase;
@@ -1335,11 +1350,11 @@
           cirSub: (ok, stripped) => `${ok} verificadas · ${stripped} bloqueadas · 0 inventadas`,
           quality: "Calidad de Evidencia (Q)",
           qualitySub: (sp, st) => st > 0 ? `70% citas + 30% sandbox (${sp}/${st}) − pen.` : "70% citas + sandbox neutro (0.5) − pen.",
-          evr: "Valor por Recurso (EVR)",
-          evrSub: (pct) => `${pct}% del techo ideal con este costo (ratio tipo km/L)`,
-          timeCost: "Tiempo y Costo",
+          evr: "Rendimiento EVR (eficiencia)",
+          evrSub: (val, max) => `Valor real: ${val} de ${max} máx. (evidencia por recurso, tipo km/gal)`,
+          timeCost: "Tiempo y Costo de Procesamiento",
           rec: "Decisión Editorial",
-          confLabel: (c) => `Confianza: ${c}`
+          confLabel: (c) => `Certeza del auditor: ${c}`
         },
         explainer: {
           summary: "📐 ¿Cómo se calculan CIR, Calidad de Evidencia (Q) y EVR? (Fórmula exacta con los números de este artículo)",
@@ -1349,8 +1364,8 @@
           qTitle: "2) Calidad de Evidencia (Q) — Escala 0 a 100",
           qDesc: "Combina fidelidad textual (70%) + reproducción real en código en el sandbox (30%), y resta una penalización extra (-25%) por cada cita rechazada. Máximo: 100.",
           qMath: "Q = clamp[0,1]( CIR×(0.7 + 0.3×Sandbox) − 0.25×(1−CIR) ) × 100",
-          evrTitle: "3) Valor por Recurso (EVR) — Ratio de eficiencia",
-          evrDesc: "Igual que km/L, no tiene un tope universal único: divide la evidencia verificada entre el costo total en recursos (D). Su techo para esta corrida es Claims / D (cuando Q = 100).",
+          evrTitle: "3) Rendimiento EVR — Eficiencia (tipo km/gal)",
+          evrDesc: "Igual que km/gal en un vehículo, mide cuánta evidencia verificada se obtiene por unidad de recurso (D). Se muestra como % de su techo teórico en esta corrida (Claims / D) para compararlo de 0 a 100.",
           evrMath: "EVR = (Claims_con_cita × Q) / (1 + Tokens/1000 + Llamadas + USD×100)"
         },
         sections: {
@@ -1499,11 +1514,11 @@
           cirSub: (ok, stripped) => `${ok} verified · ${stripped} stripped · 0 fabricated`,
           quality: "Evidence Quality (Q)",
           qualitySub: (sp, st) => st > 0 ? `70% CIR + 30% sandbox (${sp}/${st}) − pen.` : "70% CIR + neutral sandbox (0.5) − pen.",
-          evr: "Evidence / Resource (EVR)",
-          evrSub: (pct) => `${pct}% of ideal ceiling at this cost (efficiency ratio)`,
-          timeCost: "Runtime & Cost",
+          evr: "EVR Yield (efficiency)",
+          evrSub: (val, max) => `Actual ratio: ${val} of ${max} max (evidence per resource, like mpg)`,
+          timeCost: "Processing Time & Cost",
           rec: "Recommendation",
-          confLabel: (c) => `Confidence: ${c}`
+          confLabel: (c) => `Auditor certainty: ${c}`
         },
         explainer: {
           summary: "📐 How are CIR, Evidence Quality (Q), and EVR computed? (Live formula breakdown for judges)",
@@ -1513,8 +1528,8 @@
           qTitle: "2) Evidence Quality (Q) — 0 to 100",
           qDesc: "Combines verbatim citation fidelity (70%) + sandbox code reproduction rate (30%), minus an extra -25% penalty on stripped citations. Ideal ceiling: 100.",
           qMath: "Q = clamp[0,1]( CIR×(0.7 + 0.3×Sandbox) − 0.25×(1−CIR) ) × 100",
-          evrTitle: "3) Evidence Value per Resource (EVR) — Efficiency Ratio",
-          evrDesc: "Like mpg/km-per-liter, EVR has no single universal ceiling: it divides verified evidence by total resource denominator (D). For this run's budget, the theoretical max is Claims / D (when Q = 100).",
+          evrTitle: "3) EVR Yield — Efficiency Ratio (like mpg)",
+          evrDesc: "Like mpg/km-per-gallon, EVR divides verified evidence by total resource denominator (D). Shown as % of this run's theoretical ceiling (Claims / D) on a 0–100 scale.",
           evrMath: "EVR = (Cited_claims × Q) / (1 + Tokens/1000 + Calls + USD×100)"
         },
         sections: {
@@ -1843,15 +1858,16 @@
       const explain = I18N.es.decisionPlainExplain[rec.decision]
         || "revisa los hallazgos y las preguntas para los autores debajo para interpretar la recomendación.";
 
+      const recToneAid = rec.decision === "Accept" ? "verified" : (rec.decision === "Reject" ? "contradicted" : "cannot");
       el.innerHTML = `
         <div class="reading-aid-title">
           <span>🌐 Lectura rápida en español (Guía para principiantes)</span>
-          <span class="pill accent">${esc(translateDecision(rec.decision))} · Confianza ${esc(translateConfidence(rec.confidence))}</span>
+          <span class="pill ${recToneAid}">${esc(translateDecision(rec.decision))} · Certeza del auditor: ${esc(translateConfidence(rec.confidence))}</span>
         </div>
         <p><strong>¿Qué concluyó el auditor?</strong> Recomendación: <strong>${esc(translateDecision(rec.decision))}</strong> — ${esc(explain)}</p>
         <ul>
           <li><strong>Semáforo de afirmaciones:</strong> 🟢 ${counts.Verified} verificada(s), 🔴 ${counts.Contradicted} contradicha(s) y ⚪ ${counts["Cannot be assessed"]} no evaluable(s).</li>
-          <li><strong>Indicadores de rigor:</strong> CIR <code>${m.cir100.toFixed(1)}/100</code> · Calidad de evidencia <code>${m.quality100.toFixed(1)}/100</code> · EVR <code>${m.evrActual.toFixed(4)}/${m.evrMaxThisRun.toFixed(4)}</code> (${m.evrPctOfCeiling.toFixed(1)}% del techo ideal con este costo).</li>
+          <li><strong>Indicadores de rigor:</strong> CIR <code>${m.cir100.toFixed(1)}/100</code> · Calidad de evidencia <code>${m.quality100.toFixed(1)}/100</code> · Rendimiento EVR <code>${m.evrPctOfCeiling.toFixed(1)}/100</code> (valor real <code>${m.evrActual.toFixed(4)}</code> de <code>${m.evrMaxThisRun.toFixed(4)}</code> máx.).</li>
           <li><strong>Caja de arena (Sandbox):</strong> ${m.sandboxTotal ? `${m.sandboxPassed} de ${m.sandboxTotal} script(s) ejecutado(s) y aprobado(s) sin acceso a internet.` : "no se ejecutaron scripts de verificación para este artículo."}</li>
         </ul>
         <p class="reading-aid-note">
@@ -1869,9 +1885,11 @@
       checks.forEach(ev => { if (counts[ev.verdict] !== undefined) counts[ev.verdict]++; });
 
       const m = computeDossierMetrics(d);
-      const costVal = typeof d.estimated_cost_usd === "number" ? "$" + d.estimated_cost_usd.toFixed(4) : "—";
+      const costVal = typeof d.estimated_cost_usd === "number" ? "USD$ " + d.estimated_cost_usd.toFixed(4) : "—";
       const rtVal = typeof d.runtime_seconds === "number" ? d.runtime_seconds.toFixed(2) + " s" : "—";
       const rec = d.recommendation || { decision: "—", confidence: "—", rationale: "" };
+      const recTone = rec.decision === "Accept" ? "verified" : (rec.decision === "Reject" ? "contradicted" : "cannot");
+      const recDot = rec.decision === "Accept" ? "🟢" : (rec.decision === "Reject" ? "🔴" : "🟡");
 
       document.getElementById("dossierKpis").innerHTML = `
         <div class="kpi">
@@ -1893,18 +1911,18 @@
         </div>
         <div class="kpi kpi-metric">
           <div class="kpi-label">${esc(tr.kpis.evr)}</div>
-          <div class="kpi-value">${m.evrActual.toFixed(4)}<span class="kpi-max">/ ${m.evrMaxThisRun.toFixed(4)}</span></div>
+          <div class="kpi-value">${m.evrPctOfCeiling.toFixed(1)}<span class="kpi-max">/ 100</span></div>
           <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.evrPctOfCeiling)}" style="width:${Math.min(100, m.evrPctOfCeiling).toFixed(1)}%"></div></div>
-          <div class="kpi-sub">${esc(tr.kpis.evrSub(m.evrPctOfCeiling.toFixed(1)))}</div>
+          <div class="kpi-sub">${esc(tr.kpis.evrSub(m.evrActual.toFixed(4), m.evrMaxThisRun.toFixed(4)))}</div>
         </div>
         <div class="kpi">
           <div class="kpi-label">${esc(tr.kpis.timeCost)}</div>
           <div class="kpi-value">${esc(rtVal)}</div>
           <div class="kpi-sub">${esc(costVal)} · ${esc((d.tokens_used ?? 0).toLocaleString())} tokens</div>
         </div>
-        <div class="kpi">
+        <div class="kpi kpi-rec-${recTone}">
           <div class="kpi-label">${esc(tr.kpis.rec)}</div>
-          <div class="kpi-value">${esc(translateDecision(rec.decision))}</div>
+          <div class="kpi-value val-${recTone}">${recDot} ${esc(translateDecision(rec.decision))}</div>
           <div class="kpi-sub">${esc(tr.kpis.confLabel(translateConfidence(rec.confidence)))}</div>
         </div>
       `;
@@ -1960,8 +1978,7 @@
         ? qs.map(q => `<li style="margin-bottom:6px;">${esc(q)}</li>`).join("")
         : `<li style="color:var(--muted)">${esc(tr.empty.questions)}</li>`;
 
-      const recTone = rec.decision === "Accept" ? "verified" : (rec.decision === "Reject" ? "contradicted" : "cannot");
-      document.getElementById("recBadge").innerHTML = `<span class="pill ${recTone}">${esc(translateDecision(rec.decision))} · ${esc(tr.kpis.confLabel(translateConfidence(rec.confidence)))}</span>`;
+      document.getElementById("recBadge").innerHTML = `<span class="pill ${recTone}">${recDot} ${esc(translateDecision(rec.decision))} · ${esc(tr.kpis.confLabel(translateConfidence(rec.confidence)))}</span>`;
       document.getElementById("recRationale").textContent = rec.rationale || "";
     }
 
@@ -2006,7 +2023,7 @@
       document.getElementById("telemetryKpis").innerHTML = `
         <div class="kpi"><div class="kpi-label">${esc(tr.kpis.dossiers)}</div><div class="kpi-value">${esc(tel.dossiers_generated)} / ${esc(tel.total_papers)}</div><div class="kpi-sub">${esc(tr.kpis.mode)}: ${esc(tel.mode)}</div></div>
         <div class="kpi"><div class="kpi-label">${esc(tr.kpis.time)}</div><div class="kpi-value">${typeof tel.total_runtime_seconds === "number" ? tel.total_runtime_seconds.toFixed(2) + " s" : "—"}</div><div class="kpi-sub">${esc((tel.total_tokens ?? 0).toLocaleString())} tokens</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.cost)}</div><div class="kpi-value">$${typeof tel.estimated_cost_usd === "number" ? tel.estimated_cost_usd.toFixed(4) : "0.0000"}</div><div class="kpi-sub">${esc(tr.kpis.costSub)}</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.cost)}</div><div class="kpi-value">USD$ ${typeof tel.estimated_cost_usd === "number" ? tel.estimated_cost_usd.toFixed(4) : "0.0000"}</div><div class="kpi-sub">${esc(tr.kpis.costSub)}</div></div>
         <div class="kpi kpi-metric"><div class="kpi-label">${esc(tr.kpis.cir)}</div><div class="kpi-value">${cir100 !== null ? `${cir100}<span class="kpi-max">/ 100</span>` : "—"}</div><div class="kpi-sub">${esc(tr.kpis.cirSub(tel.total_citations_verified ?? 0, tel.total_citations_stripped ?? 0))}</div></div>
         <div class="kpi kpi-metric"><div class="kpi-label">${esc(tr.kpis.evr)}</div><div class="kpi-value">${esc(avgEvr)}</div><div class="kpi-sub">${esc(tr.kpis.evrSub(colEvr))}</div></div>
       `;
@@ -2029,18 +2046,21 @@
 
       const rows = Array.isArray(tel.per_paper_metrics) ? tel.per_paper_metrics : [];
       document.getElementById("telemetryTableBody").innerHTML = rows.length
-        ? rows.map(r => `
+        ? rows.map(r => {
+            const rowTone = r.recommendation === "Accept" ? "verified" : (r.recommendation === "Reject" ? "contradicted" : "cannot");
+            return `
             <tr>
               <td><code>${esc(r.paper_id)}</code></td>
               <td>${esc(r.claims)}</td>
               <td><code>${esc(JSON.stringify(r.verdicts || {}))}</code></td>
-              <td><strong>${esc(translateDecision(r.recommendation))}</strong> (${esc(translateConfidence(r.confidence))})</td>
+              <td><span class="pill ${rowTone}">${esc(translateDecision(r.recommendation))}</span> <span style="color:var(--muted);font-size:0.78rem;">(${esc(translateConfidence(r.confidence))})</span></td>
               <td>${typeof r.citation_integrity_rate === "number" ? (r.citation_integrity_rate * 100).toFixed(1) + "/100" : "—"}</td>
               <td>${typeof r.evr === "number" ? r.evr.toFixed(4) : "—"}</td>
               <td>${typeof r.runtime_s === "number" ? r.runtime_s.toFixed(2) : "—"}</td>
-              <td>$${typeof r.cost_usd === "number" ? r.cost_usd.toFixed(5) : "0.00000"}</td>
+              <td>USD$ ${typeof r.cost_usd === "number" ? r.cost_usd.toFixed(5) : "0.00000"}</td>
             </tr>
-          `).join("")
+          `;
+          }).join("")
         : `<tr><td colspan="8" style="color:var(--muted)">${esc(tr.emptyTable)}</td></tr>`;
     }
 

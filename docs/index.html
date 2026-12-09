@@ -1885,7 +1885,9 @@
       const cirSummary = m.hasCitations ? `${m.cir100.toFixed(1)}/100` : "Sin citas (0 inventadas)";
       const noTextTip = !m.hasCitations
         ? `<li><strong>Aviso de lectura PDF:</strong> no se extrajeron afirmaciones citables (suele ocurrir con PDFs antiguos escaneados como imagen sin OCR instalado, o cuando corres sin modo <code>hybrid</code>). El auditor prefirió marcar <em>No evaluable</em> antes que inventar datos.</li>`
-        : "";
+        : (counts.Verified === 0 && counts.Contradicted === 0 && counts["Cannot be assessed"] > 0
+            ? `<li><strong>¿Por qué salió "No evaluable" / "Revisión mayor"?</strong> No significa que el artículo esté mal ni que la herramienta falló: en la carpeta solo iba el PDF (sin tablas de datos ni código). El auditor se niega a aprobar a ciegas sin poder recalcular los datos reales. Para auditar más a fondo, agrega las tablas del estudio, activa <code>--fetch-resources</code> o usa <code>--mode hybrid</code>.</li>`
+            : "");
 
       el.innerHTML = `
         <div class="reading-aid-title">

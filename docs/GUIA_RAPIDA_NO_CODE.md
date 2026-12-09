@@ -129,7 +129,17 @@ Al terminar, abre `outputs/dossiers/<nombre_del_paper>_dossier.md`.
 4. **Data and Code Check:** Qué tablas y scripts se verificaron, qué falló y qué no se pudo ejecutar.
 5. **Reporting Gaps (Brechas de reporte):** Mantiene **estrictamente separados** los **Problemas Documentados** (errores reales o erratas detectadas) de la **Información Faltante** (archivos o métodos que no se entregaron).
 6. **Questions for the Authors:** Preguntas concretas y accionables que un revisor humano debería hacerle a los autores.
-7. **Recommendation:** Decisión clara (`Accept`, `Minor revision`, `Major revision` o `Reject`) con nivel de confianza (`High`, `Medium`, `Low`).
+7. **Recommendation (Decisión editorial):** El auditor elige una de las **4 decisiones oficiales** junto con la **Certeza del auditor** (`Alta`, `Media` o `Baja`):
+   - 🟢 **`Accept` (Aceptar):** Datos y código verificados y reproducidos sin errores.
+   - 🟡 **`Minor revision` (Revisión menor):** Las tablas se cargaron y verificaron sin discrepancias; solo falta código o aclaraciones menores.
+   - 🟡 **`Major revision` (Revisión mayor):** Faltan tanto los datos crudos como el código ejecutable (*certeza Baja*), o se detectaron inconsistencias que exigen corrección (*certeza Media*).
+   - 🔴 **`Reject` (Rechazar):** Se comprobaron errores cuantitativos graves directamente contra los propios datos del artículo (*certeza Alta*).
+
+> **¿Por qué un artículo ya publicado sale como `Major revision` (`Certeza: Baja`) y `No evaluable` si solo puse el PDF?**  
+> **No significa que el artículo esté mal ni que la herramienta falló.** Significa que Nebula Paper Auditor es científicamente honesto: si en la carpeta solo entregaste el PDF (sin tablas `.csv`/`.xlsx` ni código `.py`/`.R`), nadie puede recalcular los números de forma independiente, así que el auditor se niega a inventar o aprobar "a ciegas". Para hacer una verificación más profunda:
+> 1. Agrega en la misma subcarpeta las tablas o suplementos del estudio (`data/`, `supplements/`),
+> 2. Añade `--fetch-resources` al comando si el PDF cita datasets o repositorios públicos, o
+> 3. Usa `--mode hybrid` para auditar también la consistencia interna del texto y sus tablas con IA.
 
 Al final de la carpeta `outputs/` encontrarás además:
 - **`COLLECTION_SUMMARY.md`**: compara **todos los papers juntos** (estudios que comparten datos, hallazgos contradictorios entre papers y qué evidencia falta).

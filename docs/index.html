@@ -1719,8 +1719,34 @@
       return "bad";
     }
 
+    function normalizeDecisionKey(dec) {
+      const k = String(dec || "").trim().toLowerCase();
+      if (k === "reject") return "Reject";
+      if (k === "major revision") return "Major Revision";
+      if (k === "minor revision") return "Minor Revision";
+      if (k === "accept") return "Accept";
+      return dec || "";
+    }
+
+    function decisionTone(dec) {
+      const k = normalizeDecisionKey(dec);
+      if (k === "Accept") return "verified";
+      if (k === "Reject") return "contradicted";
+      return "cannot";
+    }
+
+    function decisionDot(dec) {
+      const k = normalizeDecisionKey(dec);
+      if (k === "Accept") return "🟢";
+      if (k === "Reject") return "🔴";
+      return "🟡";
+    }
+
     function translateVerdict(v) { return t().verdictLabels[v] || v || "—"; }
-    function translateDecision(dec) { return t().decisionLabels[dec] || dec || "—"; }
+    function translateDecision(dec) {
+      const key = normalizeDecisionKey(dec);
+      return t().decisionLabels[key] || dec || "—";
+    }
     function translateConfidence(conf) { return t().confidenceLabels[conf] || conf || "—"; }
     function translateStatus(st) { return t().statusLabels[st] || st || "—"; }
     function translateOrigin(orig) { return t().originLabels[orig] || orig || "—"; }
@@ -1741,13 +1767,19 @@
       const verifiedEvCites = checks.reduce((acc, ev) => acc + (Array.isArray(ev.citations) ? ev.citations.filter(c => c.verified !== false).length : 0), 0);
       const verifiedCitesCount = verifiedClaimCites + verifiedEvCites;
       const stripped = typeof d.stripped_unverified_citations === "number" ? d.stripped_unverified_citations : 0;
+      const hasCitations = (verifiedCitesCount + stripped) > 0;
 
-      const cir = typeof d.citation_integrity_rate === "number"
-        ? d.citation_integrity_rate
-        : (verifiedCitesCount + stripped > 0 ? verifiedCitesCount / (verifiedCitesCount + stripped) : 1.0);
-      const cir100 = cir * 100;
+      const cir = hasCitations
+        ? (typeof d.citation_integrity_rate === "number"
+            ? d.citation_integrity_rate
+            : verifiedCitesCount / (verifiedCitesCount + stripped))
+        : 0.0;
+      const cir100 = hasCitations ? cir * 100 : null;
 
-      const quality = Math.max(0, Math.min(1, cir * (0.7 + 0.3 * sandboxRate) - 0.25 * (1 - cir)));
+      // Avoid showing a misleading green 85/100 Quality bar when 0 verifiable citations exist (e.g., scanned PDF without OCR)
+      const quality = hasCitations
+        ? Math.max(0, Math.min(1, cir * (0.7 + 0.3 * sandboxRate) - 0.25 * (1 - cir)))
+        : 0.0;
       const quality100 = quality * 100;
 
       const assessedClaims = checks.filter(ev => Array.isArray(ev.citations) && ev.citations.length > 0).length;
@@ -1764,6 +1796,7 @@
       const evrPctOfCeiling = evrMaxThisRun > 0 ? Math.min(100, (evrActual / evrMaxThisRun) * 100) : 0;
 
       return {
+        hasCitations,
         cir, cir100,
         verifiedCitesCount, stripped,
         sandboxPassed, sandboxTotal, sandboxRate,
@@ -1797,22 +1830,29 @@
       const ex = t().explainer;
       document.getElementById("metricsExplainerSummary").textContent = ex.summary;
       const sandboxExpr = m.sandboxTotal > 0 ? `${m.sandboxPassed}/${m.sandboxTotal} = ${m.sandboxRate.toFixed(2)}` : "0.50 (neutro)";
+      const cirLive = m.hasCitations
+        ? `${esc(m.verifiedCitesCount)} / (${esc(m.verifiedCitesCount)} + ${esc(m.stripped)}) × 100 = <strong>${m.cir100.toFixed(1)} / 100</strong>`
+        : (currentLang === "es"
+            ? `0 citas extraíbles (PDF escaneado o sin capa de texto) → <strong>Sin citas (0 inventadas)</strong>`
+            : `0 extractable citations (scanned or textless PDF) → <strong>N/A (0 fabricated)</strong>`);
+      const qLive = m.hasCitations
+        ? `${m.cir.toFixed(4)}×(0.7 + 0.3×${esc(sandboxExpr)}) − 0.25×${(1 - m.cir).toFixed(4)} = <strong>${m.quality100.toFixed(1)} / 100</strong>`
+        : (currentLang === "es"
+            ? `Sin citas ni datos verificables → <strong>0.0 / 100</strong>`
+            : `No verifiable citations or data → <strong>0.0 / 100</strong>`);
+
       document.getElementById("metricsFormulaGrid").innerHTML = `
         <div class="formula-box">
           <h4>${esc(ex.cirTitle)}</h4>
           <p style="margin:0;color:var(--muted);">${esc(ex.cirDesc)}</p>
           <div class="formula-math">${esc(ex.cirMath)}</div>
-          <div class="formula-live">
-            ${esc(m.verifiedCitesCount)} / (${esc(m.verifiedCitesCount)} + ${esc(m.stripped)}) × 100 = <strong>${m.cir100.toFixed(1)} / 100</strong>
-          </div>
+          <div class="formula-live">${cirLive}</div>
         </div>
         <div class="formula-box">
           <h4>${esc(ex.qTitle)}</h4>
           <p style="margin:0;color:var(--muted);">${esc(ex.qDesc)}</p>
           <div class="formula-math">${esc(ex.qMath)}</div>
-          <div class="formula-live">
-            ${m.cir.toFixed(4)}×(0.7 + 0.3×${esc(sandboxExpr)}) − 0.25×${(1 - m.cir).toFixed(4)} = <strong>${m.quality100.toFixed(1)} / 100</strong>
-          </div>
+          <div class="formula-live">${qLive}</div>
         </div>
         <div class="formula-box">
           <h4>${esc(ex.evrTitle)}</h4>
@@ -1834,20 +1874,27 @@
         return;
       }
       const rec = d.recommendation || { decision: "—", confidence: "—" };
-      const explain = I18N.es.decisionPlainExplain[rec.decision]
+      const recKey = normalizeDecisionKey(rec.decision);
+      const explain = I18N.es.decisionPlainExplain[recKey]
         || "revisa los hallazgos y las preguntas para los autores debajo para interpretar la recomendación.";
 
-      const recToneAid = rec.decision === "Accept" ? "verified" : (rec.decision === "Reject" ? "contradicted" : "cannot");
+      const recToneAid = decisionTone(rec.decision);
+      const cirSummary = m.hasCitations ? `${m.cir100.toFixed(1)}/100` : "Sin citas (0 inventadas)";
+      const noTextTip = !m.hasCitations
+        ? `<li><strong>Aviso de lectura PDF:</strong> no se extrajeron afirmaciones citables (suele ocurrir con PDFs antiguos escaneados como imagen sin OCR instalado, o cuando corres sin modo <code>hybrid</code>). El auditor prefirió marcar <em>No evaluable</em> antes que inventar datos.</li>`
+        : "";
+
       el.innerHTML = `
         <div class="reading-aid-title">
           <span>🌐 Lectura rápida en español (Guía para principiantes)</span>
-          <span class="pill ${recToneAid}">${esc(translateDecision(rec.decision))} · Certeza del auditor: ${esc(translateConfidence(rec.confidence))}</span>
+          <span class="pill ${recToneAid}">${decisionDot(rec.decision)} ${esc(translateDecision(rec.decision))} · Certeza del auditor: ${esc(translateConfidence(rec.confidence))}</span>
         </div>
         <p><strong>¿Qué concluyó el auditor?</strong> Recomendación: <strong>${esc(translateDecision(rec.decision))}</strong> — ${esc(explain)}</p>
         <ul>
           <li><strong>Semáforo de afirmaciones:</strong> 🟢 ${counts.Verified} verificada(s), 🔴 ${counts.Contradicted} contradicha(s) y ⚪ ${counts["Cannot be assessed"]} no evaluable(s).</li>
-          <li><strong>Indicadores de rigor:</strong> CIR <code>${m.cir100.toFixed(1)}/100</code> · Calidad de evidencia <code>${m.quality100.toFixed(1)}/100</code> · Rendimiento EVR <code>${m.evrPctOfCeiling.toFixed(1)}/100</code> (valor real <code>${m.evrActual.toFixed(4)}</code> de <code>${m.evrMaxThisRun.toFixed(4)}</code> máx.).</li>
+          <li><strong>Indicadores de rigor:</strong> Calidad de evidencia <code>${m.quality100.toFixed(1)}/100</code> · CIR <code>${esc(cirSummary)}</code> · Rendimiento EVR <code>${m.evrPctOfCeiling.toFixed(1)}/100</code> (valor real <code>${m.evrActual.toFixed(4)}</code> de <code>${m.evrMaxThisRun.toFixed(4)}</code> máx.).</li>
           <li><strong>Caja de arena (Sandbox):</strong> ${m.sandboxTotal ? `${m.sandboxPassed} de ${m.sandboxTotal} script(s) ejecutado(s) y aprobado(s) sin acceso a internet.` : "no se ejecutaron scripts de verificación para este artículo."}</li>
+          ${noTextTip}
         </ul>
         <p class="reading-aid-note">
           ℹ️ Los textos detallados del archivo cargado abajo fueron generados en inglés por el motor oficial (requerido por la rúbrica de evaluación), mientras que todas las etiquetas, semáforos, fórmulas y este resumen ejecutivo se muestran en español.
@@ -1867,8 +1914,22 @@
       const costVal = typeof d.estimated_cost_usd === "number" ? "USD$ " + d.estimated_cost_usd.toFixed(4) : "—";
       const rtVal = typeof d.runtime_seconds === "number" ? d.runtime_seconds.toFixed(2) + " s" : "—";
       const rec = d.recommendation || { decision: "—", confidence: "—", rationale: "" };
-      const recTone = rec.decision === "Accept" ? "verified" : (rec.decision === "Reject" ? "contradicted" : "cannot");
-      const recDot = rec.decision === "Accept" ? "🟢" : (rec.decision === "Reject" ? "🔴" : "🟡");
+      const recTone = decisionTone(rec.decision);
+      const recDot = decisionDot(rec.decision);
+
+      const qSub = m.hasCitations
+        ? tr.kpis.qualitySub(m.sandboxPassed, m.sandboxTotal)
+        : (currentLang === "es"
+            ? "Sin citas ni datos verificables (PDF escaneado o sin texto)"
+            : "No verifiable citations or data (scanned/textless PDF)");
+      const cirValHtml = m.hasCitations
+        ? `${m.cir100.toFixed(1)}<span class="kpi-max">/ 100</span>`
+        : `<span style="color:var(--muted)">${currentLang === "es" ? "Sin citas" : "N/A"}</span>`;
+      const cirBarWidth = m.hasCitations ? Math.min(100, m.cir100).toFixed(1) : "0.0";
+      const cirBarTone = m.hasCitations ? scoreTone(m.cir100) : "bad";
+      const cirSub = m.hasCitations
+        ? tr.kpis.cirSub(m.verifiedCitesCount, m.stripped)
+        : (currentLang === "es" ? "0 citas extraíbles · 0 inventadas" : "0 extractable citations · 0 fabricated");
 
       document.getElementById("dossierKpis").innerHTML = `
         <div class="kpi">
@@ -1890,13 +1951,13 @@
           <div class="kpi-label">${esc(tr.kpis.quality)}</div>
           <div class="kpi-value">${m.quality100.toFixed(1)}<span class="kpi-max">/ 100</span></div>
           <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.quality100)}" style="width:${Math.min(100, m.quality100).toFixed(1)}%"></div></div>
-          <div class="kpi-sub">${esc(tr.kpis.qualitySub(m.sandboxPassed, m.sandboxTotal))}</div>
+          <div class="kpi-sub">${esc(qSub)}</div>
         </div>
         <div class="kpi kpi-metric">
           <div class="kpi-label">${esc(tr.kpis.cir)}</div>
-          <div class="kpi-value">${m.cir100.toFixed(1)}<span class="kpi-max">/ 100</span></div>
-          <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.cir100)}" style="width:${Math.min(100, m.cir100).toFixed(1)}%"></div></div>
-          <div class="kpi-sub">${esc(tr.kpis.cirSub(m.verifiedCitesCount, m.stripped))}</div>
+          <div class="kpi-value">${cirValHtml}</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill ${cirBarTone}" style="width:${cirBarWidth}%"></div></div>
+          <div class="kpi-sub">${esc(cirSub)}</div>
         </div>
         <div class="kpi kpi-metric">
           <div class="kpi-label">${esc(tr.kpis.evr)}</div>
@@ -2026,7 +2087,7 @@
       const rows = Array.isArray(tel.per_paper_metrics) ? tel.per_paper_metrics : [];
       document.getElementById("telemetryTableBody").innerHTML = rows.length
         ? rows.map(r => {
-            const rowTone = r.recommendation === "Accept" ? "verified" : (r.recommendation === "Reject" ? "contradicted" : "cannot");
+            const rowTone = decisionTone(r.recommendation);
             return `
             <tr>
               <td><code>${esc(r.paper_id)}</code></td>

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Nebula Paper Auditor — Visor Interactivo de Dossiers Científicos</title>
-  <meta name="description" content="Visor bilingüe (Español / English) 100% local en el navegador para Dossiers científicos (*_dossier.json) y Telemetría (RUN_TELEMETRY.json) de Nebula Paper Auditor." />
+  <meta name="description" content="Visor bilingüe (Español / English) 100% local y responsive en el navegador para Dossiers científicos (*_dossier.json) y Telemetría (RUN_TELEMETRY.json) de Nebula Paper Auditor." />
   <style>
     :root {
       --bg: #f8f7f4;
@@ -26,6 +26,7 @@
       --cannot-bd: #cbd5e1;
       --warn: #b45309;
       --warn-bg: #fffbeb;
+      --bar-track: #e2e8f0;
       --shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.04);
       --radius: 12px;
       --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
@@ -52,23 +53,41 @@
       --cannot-bd: rgba(148, 163, 184, 0.32);
       --warn: #fbbf24;
       --warn-bg: rgba(251, 191, 36, 0.12);
+      --bar-track: #263240;
       --shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
     }
 
-    * { box-sizing: border-box; }
-    body {
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
       margin: 0;
+      padding: 0;
+      max-width: 100%;
+      overflow-x: clip;
+    }
+    body {
       font-family: var(--sans);
       background: var(--bg);
       color: var(--text);
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
+      text-size-adjust: 100%;
     }
 
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
 
+    /* Prevent long URLs, paths, or inline code from ever overflowing mobile screens */
+    p, li, code, .cite-meta, .cite-quote, .computed-box, .evidence-title, .reading-aid, .dropzone-info, .kpi-sub {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .card, .kpi, .subpanel, .evidence-item, .glossary-card, .dropzone-info, .evidence-title, .reading-aid, .metrics-explainer {
+      min-width: 0;
+      max-width: 100%;
+    }
+
     .container {
+      width: 100%;
       max-width: 1120px;
       margin: 0 auto;
       padding: 0 20px;
@@ -81,12 +100,13 @@
       position: sticky;
       top: 0;
       z-index: 20;
+      width: 100%;
     }
     .nav {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
       padding: 13px 0;
       flex-wrap: wrap;
     }
@@ -95,7 +115,7 @@
       align-items: center;
       gap: 10px;
       font-weight: 700;
-      font-size: 1.05rem;
+      font-size: 1.04rem;
       letter-spacing: -0.01em;
     }
     .brand-mark {
@@ -108,17 +128,24 @@
       place-items: center;
       font-weight: 800;
       font-size: 0.95rem;
+      flex-shrink: 0;
     }
     [data-theme="dark"] .brand-mark { color: #09201e; }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px 12px;
       flex-wrap: wrap;
-      font-size: 0.89rem;
+      font-size: 0.88rem;
     }
-    .nav-links a { color: var(--muted); font-weight: 500; }
+    .nav-links a { color: var(--muted); font-weight: 500; white-space: nowrap; }
     .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .nav-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
 
     /* Segmented Language Toggle */
     .lang-switch {
@@ -136,9 +163,10 @@
       color: var(--muted);
       font-size: 0.78rem;
       font-weight: 700;
-      padding: 4px 10px;
+      padding: 4px 9px;
       border-radius: 7px;
       cursor: pointer;
+      white-space: nowrap;
       transition: background 0.15s, color 0.15s;
     }
     .lang-btn.active {
@@ -150,6 +178,7 @@
     .btn {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 7px;
       padding: 8px 14px;
       border-radius: 8px;
@@ -169,41 +198,42 @@
     }
     [data-theme="dark"] .btn-primary { color: #07201e; }
     .btn-primary:hover { opacity: 0.92; background: var(--accent); }
-    .btn-sm { padding: 5px 10px; font-size: 0.8rem; }
+    .btn-sm { padding: 5px 10px; font-size: 0.79rem; white-space: nowrap; }
 
     /* Hero */
     .hero {
-      padding: 34px 0 20px;
+      padding: 30px 0 18px;
     }
     .hero h1 {
       margin: 0 0 8px;
-      font-size: clamp(1.55rem, 3vw, 2.15rem);
-      line-height: 1.18;
+      font-size: clamp(1.4rem, 3.2vw, 2.1rem);
+      line-height: 1.2;
       letter-spacing: -0.025em;
     }
     .hero p.lead {
       margin: 0 0 14px;
-      max-width: 720px;
+      max-width: 740px;
       color: var(--muted);
-      font-size: 0.99rem;
+      font-size: 0.97rem;
     }
     .badges {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 16px;
+      gap: 7px;
+      margin-bottom: 14px;
     }
     .pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       padding: 4px 10px;
       border-radius: 999px;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       font-weight: 600;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--muted);
+      max-width: 100%;
     }
     .pill.accent { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
     .pill.verified { background: var(--verified-bg); border-color: var(--verified-bd); color: var(--verified); }
@@ -215,11 +245,11 @@
       background: var(--surface);
       border: 2px dashed var(--border);
       border-radius: var(--radius);
-      padding: 20px 24px;
+      padding: 20px 22px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 18px;
+      gap: 16px;
       flex-wrap: wrap;
       box-shadow: var(--shadow);
       transition: border-color 0.15s, background 0.15s;
@@ -228,63 +258,176 @@
       border-color: var(--accent);
       background: var(--accent-soft);
     }
-    .dropzone-info h2 { margin: 0 0 4px; font-size: 1rem; }
-    .dropzone-info p { margin: 0; font-size: 0.88rem; color: var(--muted); }
+    .dropzone-info { flex: 1 1 280px; }
+    .dropzone-info h2 { margin: 0 0 4px; font-size: 0.99rem; }
+    .dropzone-info p { margin: 0; font-size: 0.87rem; color: var(--muted); }
     .dropzone-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 
     .privacy-note {
       margin-top: 10px;
-      font-size: 0.82rem;
+      font-size: 0.81rem;
       color: var(--muted);
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px 8px;
       flex-wrap: wrap;
     }
 
     /* Main Tabs */
     .view-tabs {
       display: flex;
-      gap: 8px;
-      margin: 24px 0 18px;
+      gap: 6px;
+      margin: 22px 0 16px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 10px;
       flex-wrap: wrap;
     }
     .tab-btn {
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 8px;
       border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
       font-weight: 600;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
       cursor: pointer;
     }
     .tab-btn.active {
       background: var(--surface);
       border-color: var(--border);
       color: var(--text);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
     }
 
-    /* KPI Strip */
+    /* KPI Strip (6 cards: 3x2 on desktop, 2x3 on phone) */
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 12px;
-      margin-bottom: 18px;
+      margin-bottom: 14px;
     }
     .kpi {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px 16px;
+      padding: 14px 15px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .kpi.kpi-metric {
+      border-top: 3px solid var(--accent);
+    }
+    .kpi-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .kpi-value {
+      font-size: 1.24rem;
+      font-weight: 750;
+      margin-top: 5px;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    .kpi-max {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--muted);
+      margin-left: 3px;
+    }
+    .kpi-bar {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--bar-track);
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    .kpi-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+    .kpi-bar-fill.good { background: var(--verified); }
+    .kpi-bar-fill.warn { background: var(--warn); }
+    .kpi-bar-fill.bad { background: var(--contradicted); }
+    .kpi-sub {
+      font-size: 0.77rem;
+      color: var(--muted);
+      margin-top: 6px;
+      line-height: 1.35;
+    }
+
+    /* Collapsible Live Formula Explainer for Judges & Analysts */
+    .metrics-explainer {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      margin-bottom: 16px;
       box-shadow: var(--shadow);
     }
-    .kpi-label { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 600; }
-    .kpi-value { font-size: 1.25rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
-    .kpi-sub { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+    .metrics-explainer summary {
+      cursor: pointer;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--accent);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .metrics-explainer summary::-webkit-details-marker { display: none; }
+    .metrics-explainer summary::after {
+      content: "▾";
+      font-size: 0.95rem;
+      transition: transform 0.15s;
+    }
+    .metrics-explainer[open] summary::after { transform: rotate(180deg); }
+    .formula-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .formula-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 13px;
+      font-size: 0.83rem;
+      min-width: 0;
+    }
+    .formula-box h4 {
+      margin: 0 0 6px;
+      font-size: 0.88rem;
+      color: var(--text);
+    }
+    .formula-math {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 9px;
+      margin: 6px 0 8px;
+      color: var(--accent);
+      overflow-wrap: anywhere;
+    }
+    .formula-live {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--text);
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border);
+    }
 
     /* Plain-Spanish Reading Aid for External English JSONs */
     .reading-aid {
@@ -292,12 +435,12 @@
       border: 1px solid var(--border);
       border-left: 4px solid var(--accent);
       border-radius: var(--radius);
-      padding: 16px 20px;
+      padding: 15px 18px;
       margin-bottom: 16px;
     }
     .reading-aid-title {
       font-weight: 700;
-      font-size: 0.96rem;
+      font-size: 0.95rem;
       color: var(--accent);
       margin: 0 0 6px;
       display: flex;
@@ -305,11 +448,11 @@
       gap: 8px;
       flex-wrap: wrap;
     }
-    .reading-aid p { margin: 0 0 8px; font-size: 0.9rem; color: var(--text); }
-    .reading-aid ul { margin: 0 0 8px; padding-left: 18px; font-size: 0.88rem; color: var(--text); }
+    .reading-aid p { margin: 0 0 8px; font-size: 0.89rem; color: var(--text); }
+    .reading-aid ul { margin: 0 0 8px; padding-left: 18px; font-size: 0.87rem; color: var(--text); }
     .reading-aid li { margin-bottom: 4px; }
     .reading-aid-note {
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       color: var(--muted);
       margin: 0 !important;
     }
@@ -325,11 +468,11 @@
     }
     .card h3 {
       margin: 0 0 12px;
-      font-size: 1.04rem;
+      font-size: 1.03rem;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .section-num {
@@ -343,6 +486,7 @@
       font-size: 0.8rem;
       font-weight: 700;
       margin-right: 8px;
+      flex-shrink: 0;
     }
     .verbatim-hint {
       font-size: 0.8rem;
@@ -353,17 +497,17 @@
     /* Verdict Filter & Claim Cards */
     .filter-bar {
       display: flex;
-      gap: 8px;
+      gap: 7px;
       flex-wrap: wrap;
       margin-bottom: 14px;
     }
     .filter-btn {
-      padding: 5px 12px;
+      padding: 5px 11px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: var(--surface-alt);
       color: var(--text);
-      font-size: 0.82rem;
+      font-size: 0.81rem;
       font-weight: 600;
       cursor: pointer;
     }
@@ -378,7 +522,7 @@
       border: 1px solid var(--border);
       border-left: 4px solid var(--border);
       border-radius: 10px;
-      padding: 14px 16px;
+      padding: 13px 15px;
       margin-bottom: 12px;
       background: var(--surface-alt);
     }
@@ -390,25 +534,25 @@
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
       margin-bottom: 8px;
     }
-    .evidence-title { font-weight: 650; font-size: 0.96rem; flex: 1; }
-    .evidence-rationale { margin: 0 0 10px; font-size: 0.91rem; color: var(--text); }
+    .evidence-title { font-weight: 650; font-size: 0.95rem; flex: 1 1 200px; }
+    .evidence-rationale { margin: 0 0 10px; font-size: 0.9rem; color: var(--text); }
 
     .computed-box {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 8px 12px;
+      padding: 8px 11px;
       margin-bottom: 10px;
       font-family: var(--mono);
-      font-size: 0.8rem;
+      font-size: 0.79rem;
     }
     .cite-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
     .cite-item {
-      font-size: 0.82rem;
+      font-size: 0.81rem;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 7px;
@@ -416,9 +560,8 @@
     }
     .cite-meta {
       font-family: var(--mono);
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       color: var(--accent);
-      word-break: break-all;
     }
     .cite-quote {
       display: block;
@@ -431,40 +574,45 @@
       background: var(--warn-bg);
       padding: 6px 10px;
       border-radius: 7px;
-      font-size: 0.82rem;
+      font-size: 0.81rem;
       font-weight: 500;
     }
 
     /* Two-column grids */
     .grid-2 {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
       gap: 14px;
     }
     .subpanel {
       background: var(--surface-alt);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 14px 16px;
+      padding: 13px 15px;
     }
-    .subpanel h4 { margin: 0 0 10px; font-size: 0.92rem; }
-    .subpanel ul { margin: 0; padding-left: 18px; font-size: 0.89rem; }
+    .subpanel h4 { margin: 0 0 10px; font-size: 0.91rem; }
+    .subpanel ul { margin: 0; padding-left: 18px; font-size: 0.88rem; }
     .subpanel li { margin-bottom: 6px; }
 
     /* Tables */
-    .table-wrap { overflow-x: auto; }
+    .table-wrap {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.86rem;
+      font-size: 0.84rem;
     }
     th, td {
       text-align: left;
-      padding: 9px 10px;
+      padding: 8px 9px;
       border-bottom: 1px solid var(--border);
       vertical-align: top;
     }
-    th { font-size: 0.77rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    th { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); white-space: nowrap; }
     code {
       font-family: var(--mono);
       font-size: 0.82em;
@@ -475,28 +623,32 @@
 
     /* Code blocks & OS tabs */
     .os-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-    .code-wrap { position: relative; }
+    .code-wrap { position: relative; max-width: 100%; }
     pre {
       margin: 0;
-      padding: 14px 16px;
+      padding: 14px 14px;
+      padding-top: 38px;
       border-radius: 9px;
-      background: #111820;
+      background: #0a0f14;
       color: #e6edf3;
+      border: 1px solid var(--border);
       font-family: var(--mono);
-      font-size: 0.83rem;
+      font-size: 0.8rem;
+      max-width: 100%;
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
       line-height: 1.5;
     }
     .copy-btn {
       position: absolute;
-      top: 10px;
-      right: 10px;
+      top: 8px;
+      right: 8px;
       background: rgba(255, 255, 255, 0.12);
       color: #f8fafc;
       border: 1px solid rgba(255, 255, 255, 0.2);
       border-radius: 6px;
       padding: 4px 10px;
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       cursor: pointer;
     }
     .copy-btn:hover { background: rgba(255, 255, 255, 0.22); }
@@ -504,7 +656,7 @@
     /* Glossary Search */
     .search-input {
       width: 100%;
-      padding: 10px 14px;
+      padding: 10px 13px;
       border-radius: 9px;
       border: 1px solid var(--border);
       background: var(--surface-alt);
@@ -514,7 +666,7 @@
     }
     .glossary-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
       gap: 12px;
     }
     .glossary-card {
@@ -523,9 +675,9 @@
       border-radius: 10px;
       padding: 12px 14px;
     }
-    .glossary-term { font-weight: 700; font-size: 0.93rem; }
-    .glossary-pron { font-family: var(--mono); font-size: 0.76rem; color: var(--accent); margin-left: 6px; }
-    .glossary-desc { margin: 6px 0 0; font-size: 0.86rem; color: var(--muted); }
+    .glossary-term { font-weight: 700; font-size: 0.92rem; }
+    .glossary-pron { font-family: var(--mono); font-size: 0.75rem; color: var(--accent); margin-left: 6px; }
+    .glossary-desc { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); }
 
     .hidden { display: none !important; }
     .error-banner {
@@ -535,20 +687,65 @@
       padding: 10px 14px;
       border-radius: 8px;
       margin-top: 12px;
-      font-size: 0.88rem;
+      font-size: 0.87rem;
       font-weight: 500;
     }
 
     footer {
-      margin: 36px 0 28px;
-      padding-top: 18px;
+      margin: 32px 0 26px;
+      padding-top: 16px;
       border-top: 1px solid var(--border);
-      font-size: 0.83rem;
+      font-size: 0.82rem;
       color: var(--muted);
       display: flex;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
+    }
+
+    /* Tablet & Mobile Responsive (Xiaomi 15T ~393-412px and smaller) */
+    @media (max-width: 900px) {
+      .formula-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media (max-width: 640px) {
+      .container { padding: 0 12px; }
+      .nav { padding: 10px 0; gap: 8px; }
+      .brand { font-size: 0.96rem; }
+      .nav-links {
+        width: 100%;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.8rem;
+      }
+      .nav-controls { width: 100%; justify-content: space-between; }
+      .hero { padding: 18px 0 12px; }
+      .hero p.lead { font-size: 0.91rem; }
+      .pill { font-size: 0.71rem; padding: 3px 8px; }
+      .dropzone { padding: 14px; gap: 12px; }
+      .dropzone-actions { width: 100%; }
+      .dropzone-actions .btn { flex: 1 1 135px; font-size: 0.83rem; padding: 8px 10px; }
+      .view-tabs { gap: 5px; margin: 16px 0 12px; }
+      .tab-btn { padding: 6px 10px; font-size: 0.81rem; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+      .kpi { padding: 11px 11px; }
+      .kpi-label { font-size: 0.67rem; }
+      .kpi-value { font-size: 1.02rem; }
+      .kpi-max { font-size: 0.74rem; }
+      .kpi-sub { font-size: 0.72rem; }
+      .card { padding: 14px 13px; margin-bottom: 12px; }
+      .card h3 { font-size: 0.96rem; }
+      .evidence-item { padding: 11px 12px; }
+      .subpanel { padding: 11px 12px; }
+      .reading-aid { padding: 12px 13px; }
+      .metrics-explainer { padding: 11px 13px; }
+      .grid-2 { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+      .glossary-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+      pre { font-size: 0.74rem; padding: 36px 11px 12px; }
+    }
+
+    @media (max-width: 350px) {
+      .kpi-grid { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
@@ -564,11 +761,13 @@
         <a id="navGuide" href="https://github.com/Nhilson73/nebula-paper-auditor/blob/main/docs/GUIA_RAPIDA_NO_CODE.md" target="_blank" rel="noopener">Guía No-Code</a>
         <a id="navGlossary" href="https://github.com/Nhilson73/nebula-paper-auditor/blob/main/docs/GLOSARIO.md" target="_blank" rel="noopener">Glosario</a>
         <a id="navNotebook" href="https://github.com/Nhilson73/nebula-paper-auditor/blob/main/notebooks/run_paper_auditor.ipynb" target="_blank" rel="noopener">Notebook 1-Clic</a>
-        <div class="lang-switch" id="langToggle" role="group" aria-label="Idioma / Language">
-          <button class="lang-btn active" data-lang="es" type="button">🌐 Español</button>
-          <button class="lang-btn" data-lang="en" type="button">English</button>
+        <div class="nav-controls">
+          <div class="lang-switch" id="langToggle" role="group" aria-label="Idioma / Language">
+            <button class="lang-btn active" data-lang="es" type="button">🌐 Español</button>
+            <button class="lang-btn" data-lang="en" type="button">English</button>
+          </div>
+          <button class="btn btn-sm" id="themeToggle" type="button">☀️ Modo claro</button>
         </div>
-        <button class="btn btn-sm" id="themeToggle" type="button">Modo oscuro</button>
       </div>
     </div>
   </header>
@@ -609,6 +808,12 @@
     <section id="tab-dossier">
       <div class="kpi-grid" id="dossierKpis"></div>
 
+      <!-- Collapsible Live Formula Explainer (CIR, Evidence Quality Q, EVR) -->
+      <details class="metrics-explainer" id="metricsExplainer">
+        <summary id="metricsExplainerSummary"></summary>
+        <div class="formula-grid" id="metricsFormulaGrid"></div>
+      </details>
+
       <!-- Plain-Spanish Reading Aid Banner (shown automatically when an external English JSON is loaded in Spanish mode) -->
       <div id="readingAidCard" class="reading-aid hidden"></div>
 
@@ -620,7 +825,7 @@
         <div style="font-size:0.86rem;color:var(--muted);margin-bottom:8px;">
           <strong id="paperIdLabel"></strong> · <span id="paperTitleLabel"></span>
         </div>
-        <p id="summaryText" style="margin:0;font-size:0.95rem;"></p>
+        <p id="summaryText" style="margin:0;font-size:0.94rem;"></p>
       </div>
 
       <div class="card">
@@ -697,7 +902,7 @@
 
       <div class="card">
         <h3><span id="sec6Heading"></span></h3>
-        <ol id="questionsList" style="margin:0;padding-left:20px;font-size:0.92rem;"></ol>
+        <ol id="questionsList" style="margin:0;padding-left:20px;font-size:0.91rem;"></ol>
       </div>
 
       <div class="card">
@@ -705,7 +910,7 @@
           <span id="sec7Heading"></span>
           <span id="recBadge"></span>
         </h3>
-        <p id="recRationale" style="margin:0;font-size:0.94rem;"></p>
+        <p id="recRationale" style="margin:0;font-size:0.93rem;"></p>
       </div>
     </section>
 
@@ -1098,8 +1303,8 @@
         navGuide: "Guía No-Code",
         navGlossary: "Glosario",
         navNotebook: "Notebook 1-Clic",
-        themeDark: "Modo oscuro",
-        themeLight: "Modo claro",
+        themeDark: "🌙 Modo oscuro",
+        themeLight: "☀️ Modo claro",
         badges: [
           { text: "Visor Bilingüe 100% Local", accent: true },
           { text: "Regla 5(a)(ii) Datos Citados" },
@@ -1108,31 +1313,45 @@
           { text: "Licencia MIT" }
         ],
         heroTitle: "Visor Interactivo de Dossiers Científicos",
-        heroLead: "Arrastra cualquier <code>*_dossier.json</code> o <code>RUN_TELEMETRY.json</code> generado por <strong>Nebula Paper Auditor</strong> para explorar veredictos, citas literales verificadas, ejecución del sandbox y métrica <code>EVR</code> en una interfaz clara en español o inglés.",
+        heroLead: "Arrastra cualquier <code>*_dossier.json</code> o <code>RUN_TELEMETRY.json</code> generado por <strong>Nebula Paper Auditor</strong> para explorar veredictos, citas literales verificadas, <strong>CIR</strong>, <strong>Calidad de Evidencia</strong> y <strong>EVR</strong> en una interfaz clara y responsive.",
         dropTitle: "Abrir un reporte local (<code>*_dossier.json</code> o <code>RUN_TELEMETRY.json</code>)",
-        dropDesc: "Arrastra tu archivo aquí o selecciónalo desde tu computador. Ningún archivo se sube a internet.",
+        dropDesc: "Arrastra tu archivo aquí o selecciónalo desde tu dispositivo. Ningún archivo se sube a internet.",
         pickBtn: "Cargar JSON local",
         demoBtn: "Ver Demo Sintética (Iris)",
-        privacyText: "🔒 <strong>Privacidad total:</strong> este visor corre 100% en tu navegador (GitHub Pages estático).",
+        privacyText: "🔒 <strong>Privacidad total:</strong> corre 100% local en tu navegador (GitHub Pages estático).",
         demoSourceLabel: "Mostrando: <strong>Demo sintética 100% pública en español (01_Demo_Paper — Iris CSV, sin datos de Kaggle)</strong>",
         customSourceDossier: (name) => `Archivo local cargado: <strong>${esc(name)}</strong> (Dossier — modo asistido en español)`,
         customSourceTelemetry: (name) => `Archivo local cargado: <strong>${esc(name)}</strong> (Telemetría)`,
         tabs: {
-          dossier: "Dossier del Artículo (7 Secciones)",
+          dossier: "Dossier (7 Secciones)",
           telemetry: "Telemetría & EVR",
-          quickstart: "Instalar y Correr (Linux / macOS / Windows)",
-          glossary: "Glosario para Principiantes"
+          quickstart: "Instalar y Correr",
+          glossary: "Glosario"
         },
         kpis: {
           verdicts: "Veredictos",
           claimsEvaluated: (n) => `${n} afirmaciones evaluadas`,
           cir: "Integridad de Citas (CIR)",
-          cirSub: (stripped) => `${stripped} interceptadas · 0 fabricadas`,
-          evr: "Eficiencia (EVR)",
-          evrSub: "Evidencia verificada / recurso",
+          cirSub: (ok, stripped) => `${ok} verificadas · ${stripped} bloqueadas · 0 inventadas`,
+          quality: "Calidad de Evidencia (Q)",
+          qualitySub: (sp, st) => st > 0 ? `70% citas + 30% sandbox (${sp}/${st}) − pen.` : "70% citas + sandbox neutro (0.5) − pen.",
+          evr: "Valor por Recurso (EVR)",
+          evrSub: (pct) => `${pct}% del techo ideal con este costo (ratio tipo km/L)`,
           timeCost: "Tiempo y Costo",
           rec: "Decisión Editorial",
           confLabel: (c) => `Confianza: ${c}`
+        },
+        explainer: {
+          summary: "📐 ¿Cómo se calculan CIR, Calidad de Evidencia (Q) y EVR? (Fórmula exacta con los números de este artículo)",
+          cirTitle: "1) Integridad de Citas (CIR) — Escala 0 a 100",
+          cirDesc: "Mide qué porcentaje de las citas propuestas existían textualmente en los archivos reales. Máximo esperado: 100.",
+          cirMath: "CIR = Citas_ok / (Citas_ok + Citas_eliminadas) × 100",
+          qTitle: "2) Calidad de Evidencia (Q) — Escala 0 a 100",
+          qDesc: "Combina fidelidad textual (70%) + reproducción real en código en el sandbox (30%), y resta una penalización extra (-25%) por cada cita rechazada. Máximo: 100.",
+          qMath: "Q = clamp[0,1]( CIR×(0.7 + 0.3×Sandbox) − 0.25×(1−CIR) ) × 100",
+          evrTitle: "3) Valor por Recurso (EVR) — Ratio de eficiencia",
+          evrDesc: "Igual que km/L, no tiene un tope universal único: divide la evidencia verificada entre el costo total en recursos (D). Su techo para esta corrida es Claims / D (cuando Q = 100).",
+          evrMath: "EVR = (Claims_con_cita × Q) / (1 + Tokens/1000 + Llamadas + USD×100)"
         },
         sections: {
           s1: "Resumen Ejecutivo (Summary)",
@@ -1201,17 +1420,17 @@
         telemetry: {
           metaHeading: "Cumplimiento de Reglas y Modelos Utilizados",
           tableHeading: "Métricas por Artículo (RUN_TELEMETRY.json)",
-          headers: ["Artículo (ID)", "Claims", "Veredictos", "Recomendación", "CIR", "EVR", "Tiempo (s)", "Costo (USD)"],
+          headers: ["Artículo (ID)", "Claims", "Veredictos", "Recomendación", "CIR (/100)", "EVR", "Tiempo (s)", "Costo (USD)"],
           kpis: {
             dossiers: "Dossiers Generados",
             mode: "Modo",
             time: "Tiempo Total",
             cost: "Costo Estimado",
             costSub: "USD total",
-            cir: "CIR Global",
+            cir: "CIR Global (/100)",
             cirSub: (ok, st) => `${ok} verificadas · ${st} bloqueadas`,
             evr: "EVR Promedio",
-            evrSub: (c) => `Colección: ${c}`
+            evrSub: (c) => `EVR colección: ${c} (ratio de eficiencia)`
           },
           rulesTitle: "Cumplimiento de Reglas",
           rule5b: "Regla 5(b) (Búsqueda web / reseñas de terceros):",
@@ -1233,7 +1452,7 @@
         },
         glossary: {
           heading: "Glosario Rápido para Principiantes (con pronunciación)",
-          placeholder: "Buscar término (ej. sandbox, firewall, EVR, CitationGuard, OCR, MIT)...",
+          placeholder: "Buscar término (ej. sandbox, firewall, EVR, CIR, calidad, OCR, MIT)...",
           noMatches: (q) => `Sin coincidencias para "${q}".`
         },
         errors: {
@@ -1248,8 +1467,8 @@
         navGuide: "No-Code Guide (ES)",
         navGlossary: "Glossary (ES)",
         navNotebook: "1-Click Notebook",
-        themeDark: "Dark mode",
-        themeLight: "Light mode",
+        themeDark: "🌙 Dark mode",
+        themeLight: "☀️ Light mode",
         badges: [
           { text: "100% Local Browser Viewer", accent: true },
           { text: "Rule 5(a)(ii) Cited Resources" },
@@ -1258,9 +1477,9 @@
           { text: "MIT License" }
         ],
         heroTitle: "Interactive Scientific Dossier Viewer",
-        heroLead: "Drop any <code>*_dossier.json</code> or <code>RUN_TELEMETRY.json</code> generated by <strong>Nebula Paper Auditor</strong> to inspect verdicts, verbatim verified citations, sandbox execution logs, and <code>EVR</code> metrics locally in your browser.",
+        heroLead: "Drop any <code>*_dossier.json</code> or <code>RUN_TELEMETRY.json</code> generated by <strong>Nebula Paper Auditor</strong> to inspect verdicts, verbatim verified citations, <strong>CIR</strong>, <strong>Evidence Quality</strong>, and <strong>EVR</strong> locally on desktop or mobile.",
         dropTitle: "Open a local report (<code>*_dossier.json</code> or <code>RUN_TELEMETRY.json</code>)",
-        dropDesc: "Drag & drop your file here or pick it from disk. Nothing is ever uploaded to any server.",
+        dropDesc: "Drag & drop your file here or pick it from your device. Nothing is ever uploaded to any server.",
         pickBtn: "Load Local JSON",
         demoBtn: "Load Synthetic Demo (Iris)",
         privacyText: "🔒 <strong>100% Private:</strong> runs entirely client-side in your browser (static GitHub Pages).",
@@ -1268,21 +1487,35 @@
         customSourceDossier: (name) => `Local file loaded: <strong>${esc(name)}</strong> (Dossier)`,
         customSourceTelemetry: (name) => `Local file loaded: <strong>${esc(name)}</strong> (Telemetry)`,
         tabs: {
-          dossier: "Paper Dossier (7 Sections)",
+          dossier: "Dossier (7 Sections)",
           telemetry: "Telemetry & EVR",
-          quickstart: "Install & Run (Linux / macOS / Windows)",
-          glossary: "Plain-Language Glossary"
+          quickstart: "Install & Run",
+          glossary: "Glossary"
         },
         kpis: {
           verdicts: "Verdicts",
           claimsEvaluated: (n) => `${n} claims evaluated`,
           cir: "Citation Integrity (CIR)",
-          cirSub: (stripped) => `${stripped} stripped · 0 fabricated`,
-          evr: "Efficiency (EVR)",
-          evrSub: "Evidence Value / Resource",
+          cirSub: (ok, stripped) => `${ok} verified · ${stripped} stripped · 0 fabricated`,
+          quality: "Evidence Quality (Q)",
+          qualitySub: (sp, st) => st > 0 ? `70% CIR + 30% sandbox (${sp}/${st}) − pen.` : "70% CIR + neutral sandbox (0.5) − pen.",
+          evr: "Evidence / Resource (EVR)",
+          evrSub: (pct) => `${pct}% of ideal ceiling at this cost (efficiency ratio)`,
           timeCost: "Runtime & Cost",
           rec: "Recommendation",
           confLabel: (c) => `Confidence: ${c}`
+        },
+        explainer: {
+          summary: "📐 How are CIR, Evidence Quality (Q), and EVR computed? (Live formula breakdown for judges)",
+          cirTitle: "1) Citation Integrity Rate (CIR) — 0 to 100",
+          cirDesc: "Share of proposed citations passing verbatim CitationGuard verification. Ideal ceiling: 100.",
+          cirMath: "CIR = Verified_cites / (Verified_cites + Stripped_cites) × 100",
+          qTitle: "2) Evidence Quality (Q) — 0 to 100",
+          qDesc: "Combines verbatim citation fidelity (70%) + sandbox code reproduction rate (30%), minus an extra -25% penalty on stripped citations. Ideal ceiling: 100.",
+          qMath: "Q = clamp[0,1]( CIR×(0.7 + 0.3×Sandbox) − 0.25×(1−CIR) ) × 100",
+          evrTitle: "3) Evidence Value per Resource (EVR) — Efficiency Ratio",
+          evrDesc: "Like mpg/km-per-liter, EVR has no single universal ceiling: it divides verified evidence by total resource denominator (D). For this run's budget, the theoretical max is Claims / D (when Q = 100).",
+          evrMath: "EVR = (Cited_claims × Q) / (1 + Tokens/1000 + Calls + USD×100)"
         },
         sections: {
           s1: "Summary",
@@ -1346,17 +1579,17 @@
         telemetry: {
           metaHeading: "Rule Compliance & Models Actually Used",
           tableHeading: "Per-Paper Metrics (RUN_TELEMETRY.json)",
-          headers: ["Paper ID", "Claims", "Verdicts", "Recommendation", "CIR", "EVR", "Runtime (s)", "Cost (USD)"],
+          headers: ["Paper ID", "Claims", "Verdicts", "Recommendation", "CIR (/100)", "EVR", "Runtime (s)", "Cost (USD)"],
           kpis: {
             dossiers: "Dossiers Generated",
             mode: "Mode",
             time: "Total Runtime",
             cost: "Estimated Cost",
             costSub: "Total USD",
-            cir: "Global CIR",
+            cir: "Global CIR (/100)",
             cirSub: (ok, st) => `${ok} verified · ${st} stripped`,
             evr: "Average EVR",
-            evrSub: (c) => `Collection: ${c}`
+            evrSub: (c) => `Collection EVR: ${c} (efficiency ratio)`
           },
           rulesTitle: "Rule Compliance",
           rule5b: "Rule 5(b) (Web search / third-party reviews):",
@@ -1378,7 +1611,7 @@
         },
         glossary: {
           heading: "Plain-Language Glossary",
-          placeholder: "Search term (e.g. sandbox, firewall, EVR, CitationGuard, OCR, MIT)...",
+          placeholder: "Search term (e.g. sandbox, firewall, EVR, CIR, quality, OCR, MIT)...",
           noMatches: (q) => `No matches for "${q}".`
         },
         errors: {
@@ -1409,10 +1642,11 @@
 
     const GLOSSARY_ITEMS = {
       es: [
+        { term: "CIR (Tasa de Integridad de Citas)", pron: "[ce-i-E-rre]", desc: "Escala de 0 a 100. Porcentaje de citas propuestas que existían textualmente en los archivos reales tras pasar por CitationGuard. Máximo esperado: 100/100." },
+        { term: "Calidad de Evidencia (Q)", pron: "[ka-li-DÁD]", desc: "Escala de 0 a 100. Combina 70% integridad de citas (CIR) + 30% scripts aprobados en sandbox, restando penalización extra por cada cita rechazada. Máximo: 100/100." },
+        { term: "EVR (Valor de Evidencia por Recurso)", pron: "[e-ve-E-rre]", desc: "Ratio de eficiencia (como km/L): divide la evidencia verificada entre el costo total en tokens, llamadas de IA y dólares. En el visor se compara contra el techo teórico de la misma corrida." },
         { term: "Sandbox", pron: "[SÁND-boks]", desc: "Caja de arena aislada donde se corren scripts de Python/R sobre una copia temporal, sin internet ni acceso a tus contraseñas." },
         { term: "CitationGuard", pron: "[sai-TÉI-shon gard]", desc: "Guardia determinista (código puro, sin IA) que verifica palabra por palabra cada cita contra el archivo original. Si no existe literalmente, la elimina." },
-        { term: "EVR (Evidence Value per Resource)", pron: "[e-ve-E-rre]", desc: "Métrica de eficiencia de Nebula: mide cuánta evidencia verificada producimos por cada unidad de tokens, llamadas de IA y dólares gastados." },
-        { term: "CIR (Citation Integrity Rate)", pron: "[ce-i-E-rre]", desc: "Porcentaje de citas propuestas que pasaron la verificación literal de CitationGuard. Objetivo: 100% y 0 citas fabricadas." },
         { term: "Firewall Regla 5(b)", pron: "[FÁI-er-uol]", desc: "Muro de control que bloquea buscadores (Google, Bing) y sitios de reseñas de terceros (PubPeer, RetractionWatch) para evaluar solo evidencia directa." },
         { term: "Regla 5(a)(ii) (Recursos citados)", pron: "[DÉI-ta-sets]", desc: "Permite descargar datasets y código públicos citados literalmente por el propio artículo (GitHub, Zenodo, Figshare, OSF, Dryad, NCBI GEO) en carpeta aislada." },
         { term: "Anti-SSRF & DNS Rebinding", pron: "[án-ti e-se-e-se-e-rre-E-fe]", desc: "Defensa que bloquea direcciones privadas/internas tanto antes de conectar como en cada redirección y en la IP real del socket." },
@@ -1425,10 +1659,11 @@
         { term: "Licencia MIT", pron: "[e-me-i-TÉ]", desc: "Licencia de software abierto reconocida internacionalmente que permite usar, estudiar y mejorar el código libremente." }
       ],
       en: [
+        { term: "CIR (Citation Integrity Rate)", pron: "", desc: "0 to 100 scale. Share of proposed citations verified verbatim against source files by CitationGuard. Ideal ceiling: 100/100." },
+        { term: "Evidence Quality (Q)", pron: "", desc: "0 to 100 scale. Combines 70% verbatim citation fidelity (CIR) + 30% sandbox script pass rate, minus a -25% penalty on stripped citations. Ideal ceiling: 100/100." },
+        { term: "EVR (Evidence Value per Resource)", pron: "", desc: "Efficiency ratio (like km/L): divides verified evidence by total resource denominator (tokens, LLM calls, USD spend). Displayed alongside the run's theoretical ceiling." },
         { term: "Sandbox", pron: "", desc: "Isolated execution environment where Python/R verification scripts run against a temporary copy with no network access and zero access to host secrets." },
         { term: "CitationGuard", pron: "", desc: "Deterministic (non-LLM) verifier that checks every proposed citation verbatim against the original supplied files and strips unverified quotes." },
-        { term: "EVR (Evidence Value per Resource)", pron: "", desc: "Nebula efficiency metric measuring verified evidence yield per unit of tokens, LLM calls, and spend." },
-        { term: "CIR (Citation Integrity Rate)", pron: "", desc: "Percentage of proposed citations passing verbatim CitationGuard verification. Target: 100% with 0 fabricated citations." },
         { term: "Rule 5(b) Hard Firewall", pron: "", desc: "Blocks search engines (Google, Bing) and third-party review/retraction sites (PubPeer, RetractionWatch) so audits rely solely on primary evidence." },
         { term: "Rule 5(a)(ii) Cited Resource Fetch", pron: "", desc: "Allows downloading public datasets and code explicitly cited by the paper itself (GitHub, Zenodo, Figshare, OSF, Dryad, NCBI GEO) into an isolated staging directory." },
         { term: "Anti-SSRF & DNS Rebinding", pron: "", desc: "Validates public routable IPs before connecting, on every redirect hop, and against the connected socket peer IP." },
@@ -1442,12 +1677,16 @@
       ]
     };
 
-    // Application state (defaults to Spanish for beginner accessibility)
+    // Application state (defaults to Spanish + Dark Mode)
     let currentLang = "es";
+    let currentTheme = "dark";
     try {
-      const saved = localStorage.getItem("nebula_viewer_lang");
-      if (saved === "es" || saved === "en") currentLang = saved;
+      const savedLang = localStorage.getItem("nebula_viewer_lang");
+      if (savedLang === "es" || savedLang === "en") currentLang = savedLang;
+      const savedTheme = localStorage.getItem("nebula_viewer_theme");
+      if (savedTheme === "light" || savedTheme === "dark") currentTheme = savedTheme;
     } catch (_) {}
+    document.documentElement.setAttribute("data-theme", currentTheme);
 
     let isCustomDossier = false;
     let customDossierName = "";
@@ -1480,24 +1719,65 @@
       return "⚪";
     }
 
-    function translateVerdict(v) {
-      return t().verdictLabels[v] || v || "—";
+    function scoreTone(pct) {
+      if (pct >= 85) return "good";
+      if (pct >= 60) return "warn";
+      return "bad";
     }
 
-    function translateDecision(dec) {
-      return t().decisionLabels[dec] || dec || "—";
-    }
+    function translateVerdict(v) { return t().verdictLabels[v] || v || "—"; }
+    function translateDecision(dec) { return t().decisionLabels[dec] || dec || "—"; }
+    function translateConfidence(conf) { return t().confidenceLabels[conf] || conf || "—"; }
+    function translateStatus(st) { return t().statusLabels[st] || st || "—"; }
+    function translateOrigin(orig) { return t().originLabels[orig] || orig || "—"; }
 
-    function translateConfidence(conf) {
-      return t().confidenceLabels[conf] || conf || "—";
-    }
+    // Exact mirror of compute_evidence_value_per_resource() in src/paper_auditor/pipeline/auditor.py
+    function computeDossierMetrics(d) {
+      const checks = Array.isArray(d.evidence_check) ? d.evidence_check : [];
+      const claims = Array.isArray(d.main_claims) ? d.main_claims : [];
+      const scripts = (d.data_and_code_check && Array.isArray(d.data_and_code_check.executed_scripts))
+        ? d.data_and_code_check.executed_scripts
+        : [];
 
-    function translateStatus(st) {
-      return t().statusLabels[st] || st || "—";
-    }
+      const sandboxTotal = scripts.length;
+      const sandboxPassed = scripts.filter(s => s.status === "passed").length;
+      const sandboxRate = sandboxTotal > 0 ? (sandboxPassed / sandboxTotal) : 0.5;
 
-    function translateOrigin(orig) {
-      return t().originLabels[orig] || orig || "—";
+      const verifiedClaimCites = claims.filter(mc => mc.source_citation && mc.source_citation.verified !== false).length;
+      const verifiedEvCites = checks.reduce((acc, ev) => acc + (Array.isArray(ev.citations) ? ev.citations.filter(c => c.verified !== false).length : 0), 0);
+      const verifiedCitesCount = verifiedClaimCites + verifiedEvCites;
+      const stripped = typeof d.stripped_unverified_citations === "number" ? d.stripped_unverified_citations : 0;
+
+      const cir = typeof d.citation_integrity_rate === "number"
+        ? d.citation_integrity_rate
+        : (verifiedCitesCount + stripped > 0 ? verifiedCitesCount / (verifiedCitesCount + stripped) : 1.0);
+      const cir100 = cir * 100;
+
+      const quality = Math.max(0, Math.min(1, cir * (0.7 + 0.3 * sandboxRate) - 0.25 * (1 - cir)));
+      const quality100 = quality * 100;
+
+      const assessedClaims = checks.filter(ev => Array.isArray(ev.citations) && ev.citations.length > 0).length;
+      const totalClaims = Math.max(checks.length, assessedClaims, 1);
+      const tokens = typeof d.tokens_used === "number" ? d.tokens_used : 0;
+      const cost = typeof d.estimated_cost_usd === "number" ? d.estimated_cost_usd : 0;
+      const llmCalls = (tokens > 0 || cost > 0) ? 2 : 0;
+      const denom = 1.0 + (tokens / 1000.0) + llmCalls + (cost * 100.0);
+
+      const evrActual = typeof d.evidence_value_per_resource === "number"
+        ? d.evidence_value_per_resource
+        : ((assessedClaims * quality) / denom);
+      const evrMaxThisRun = totalClaims / denom;
+      const evrPctOfCeiling = evrMaxThisRun > 0 ? Math.min(100, (evrActual / evrMaxThisRun) * 100) : 0;
+
+      return {
+        cir, cir100,
+        verifiedCitesCount, stripped,
+        sandboxPassed, sandboxTotal, sandboxRate,
+        quality, quality100,
+        assessedClaims, totalClaims,
+        tokens, cost, llmCalls, denom,
+        evrActual, evrMaxThisRun, evrPctOfCeiling
+      };
     }
 
     function renderCitation(c) {
@@ -1519,7 +1799,40 @@
       el.innerHTML = items.map(item => `<li>${esc(item)}</li>`).join("");
     }
 
-    function renderReadingAid(d, counts) {
+    function renderMetricsExplainer(m) {
+      const ex = t().explainer;
+      document.getElementById("metricsExplainerSummary").textContent = ex.summary;
+      const sandboxExpr = m.sandboxTotal > 0 ? `${m.sandboxPassed}/${m.sandboxTotal} = ${m.sandboxRate.toFixed(2)}` : "0.50 (neutro)";
+      document.getElementById("metricsFormulaGrid").innerHTML = `
+        <div class="formula-box">
+          <h4>${esc(ex.cirTitle)}</h4>
+          <p style="margin:0;color:var(--muted);">${esc(ex.cirDesc)}</p>
+          <div class="formula-math">${esc(ex.cirMath)}</div>
+          <div class="formula-live">
+            ${esc(m.verifiedCitesCount)} / (${esc(m.verifiedCitesCount)} + ${esc(m.stripped)}) × 100 = <strong>${m.cir100.toFixed(1)} / 100</strong>
+          </div>
+        </div>
+        <div class="formula-box">
+          <h4>${esc(ex.qTitle)}</h4>
+          <p style="margin:0;color:var(--muted);">${esc(ex.qDesc)}</p>
+          <div class="formula-math">${esc(ex.qMath)}</div>
+          <div class="formula-live">
+            ${m.cir.toFixed(4)}×(0.7 + 0.3×${esc(sandboxExpr)}) − 0.25×${(1 - m.cir).toFixed(4)} = <strong>${m.quality100.toFixed(1)} / 100</strong>
+          </div>
+        </div>
+        <div class="formula-box">
+          <h4>${esc(ex.evrTitle)}</h4>
+          <p style="margin:0;color:var(--muted);">${esc(ex.evrDesc)}</p>
+          <div class="formula-math">${esc(ex.evrMath)}</div>
+          <div class="formula-live">
+            D = 1 + ${(m.tokens / 1000).toFixed(2)} + ${m.llmCalls} + ${(m.cost * 100).toFixed(2)} = ${m.denom.toFixed(2)}<br/>
+            (${m.assessedClaims} × ${m.quality.toFixed(4)}) / ${m.denom.toFixed(2)} = <strong>${m.evrActual.toFixed(4)} / ${m.evrMaxThisRun.toFixed(4)}</strong> (${m.evrPctOfCeiling.toFixed(1)}%)
+          </div>
+        </div>
+      `;
+    }
+
+    function renderReadingAid(d, counts, m) {
       const el = document.getElementById("readingAidCard");
       if (currentLang !== "es" || !isCustomDossier) {
         el.classList.add("hidden");
@@ -1529,14 +1842,6 @@
       const rec = d.recommendation || { decision: "—", confidence: "—" };
       const explain = I18N.es.decisionPlainExplain[rec.decision]
         || "revisa los hallazgos y las preguntas para los autores debajo para interpretar la recomendación.";
-      const scripts = (d.data_and_code_check && Array.isArray(d.data_and_code_check.executed_scripts))
-        ? d.data_and_code_check.executed_scripts
-        : [];
-      const passedScripts = scripts.filter(s => s.status === "passed").length;
-      const cirPct = typeof d.citation_integrity_rate === "number"
-        ? (d.citation_integrity_rate * 100).toFixed(1) + "%"
-        : "—";
-      const stripped = d.stripped_unverified_citations ?? 0;
 
       el.innerHTML = `
         <div class="reading-aid-title">
@@ -1546,11 +1851,11 @@
         <p><strong>¿Qué concluyó el auditor?</strong> Recomendación: <strong>${esc(translateDecision(rec.decision))}</strong> — ${esc(explain)}</p>
         <ul>
           <li><strong>Semáforo de afirmaciones:</strong> 🟢 ${counts.Verified} verificada(s), 🔴 ${counts.Contradicted} contradicha(s) y ⚪ ${counts["Cannot be assessed"]} no evaluable(s).</li>
-          <li><strong>Citas verificadas (CitationGuard):</strong> integridad <code>${esc(cirPct)}</code> (${esc(stripped)} cita(s) sin respaldo literal interceptada(s); 0 fabricadas).</li>
-          <li><strong>Caja de arena (Sandbox):</strong> ${scripts.length ? `${passedScripts} de ${scripts.length} script(s) ejecutado(s) y aprobado(s) sin acceso a internet.` : "no se ejecutaron scripts de verificación para este artículo."}</li>
+          <li><strong>Indicadores de rigor:</strong> CIR <code>${m.cir100.toFixed(1)}/100</code> · Calidad de evidencia <code>${m.quality100.toFixed(1)}/100</code> · EVR <code>${m.evrActual.toFixed(4)}/${m.evrMaxThisRun.toFixed(4)}</code> (${m.evrPctOfCeiling.toFixed(1)}% del techo ideal con este costo).</li>
+          <li><strong>Caja de arena (Sandbox):</strong> ${m.sandboxTotal ? `${m.sandboxPassed} de ${m.sandboxTotal} script(s) ejecutado(s) y aprobado(s) sin acceso a internet.` : "no se ejecutaron scripts de verificación para este artículo."}</li>
         </ul>
         <p class="reading-aid-note">
-          ℹ️ Los textos detallados del archivo cargado abajo fueron generados en inglés por el motor oficial (requerido por la rúbrica de evaluación), mientras que todas las etiquetas, semáforos y este resumen ejecutivo se muestran en español. Las citas literales siempre se conservan en su idioma original para preservar la verificación exacta de CitationGuard.
+          ℹ️ Los textos detallados del archivo cargado abajo fueron generados en inglés por el motor oficial (requerido por la rúbrica de evaluación), mientras que todas las etiquetas, semáforos, fórmulas y este resumen ejecutivo se muestran en español.
         </p>
       `;
       el.classList.remove("hidden");
@@ -1563,21 +1868,49 @@
       const counts = { Verified: 0, Contradicted: 0, "Cannot be assessed": 0 };
       checks.forEach(ev => { if (counts[ev.verdict] !== undefined) counts[ev.verdict]++; });
 
-      const cirPct = typeof d.citation_integrity_rate === "number" ? (d.citation_integrity_rate * 100).toFixed(1) + "%" : "—";
-      const evrVal = typeof d.evidence_value_per_resource === "number" ? d.evidence_value_per_resource.toFixed(4) : "—";
+      const m = computeDossierMetrics(d);
       const costVal = typeof d.estimated_cost_usd === "number" ? "$" + d.estimated_cost_usd.toFixed(4) : "—";
       const rtVal = typeof d.runtime_seconds === "number" ? d.runtime_seconds.toFixed(2) + " s" : "—";
       const rec = d.recommendation || { decision: "—", confidence: "—", rationale: "" };
 
       document.getElementById("dossierKpis").innerHTML = `
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.verdicts)}</div><div class="kpi-value">🟢${counts.Verified} · 🔴${counts.Contradicted} · ⚪${counts["Cannot be assessed"]}</div><div class="kpi-sub">${esc(tr.kpis.claimsEvaluated(checks.length))}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.cir)}</div><div class="kpi-value">${esc(cirPct)}</div><div class="kpi-sub">${esc(tr.kpis.cirSub(d.stripped_unverified_citations ?? 0))}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.evr)}</div><div class="kpi-value">${esc(evrVal)}</div><div class="kpi-sub">${esc(tr.kpis.evrSub)}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.timeCost)}</div><div class="kpi-value">${esc(rtVal)}</div><div class="kpi-sub">${esc(costVal)} · ${esc(d.tokens_used ?? 0)} tokens</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.rec)}</div><div class="kpi-value">${esc(translateDecision(rec.decision))}</div><div class="kpi-sub">${esc(tr.kpis.confLabel(translateConfidence(rec.confidence)))}</div></div>
+        <div class="kpi">
+          <div class="kpi-label">${esc(tr.kpis.verdicts)}</div>
+          <div class="kpi-value">🟢${counts.Verified} · 🔴${counts.Contradicted} · ⚪${counts["Cannot be assessed"]}</div>
+          <div class="kpi-sub">${esc(tr.kpis.claimsEvaluated(checks.length))}</div>
+        </div>
+        <div class="kpi kpi-metric">
+          <div class="kpi-label">${esc(tr.kpis.cir)}</div>
+          <div class="kpi-value">${m.cir100.toFixed(1)}<span class="kpi-max">/ 100</span></div>
+          <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.cir100)}" style="width:${Math.min(100, m.cir100).toFixed(1)}%"></div></div>
+          <div class="kpi-sub">${esc(tr.kpis.cirSub(m.verifiedCitesCount, m.stripped))}</div>
+        </div>
+        <div class="kpi kpi-metric">
+          <div class="kpi-label">${esc(tr.kpis.quality)}</div>
+          <div class="kpi-value">${m.quality100.toFixed(1)}<span class="kpi-max">/ 100</span></div>
+          <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.quality100)}" style="width:${Math.min(100, m.quality100).toFixed(1)}%"></div></div>
+          <div class="kpi-sub">${esc(tr.kpis.qualitySub(m.sandboxPassed, m.sandboxTotal))}</div>
+        </div>
+        <div class="kpi kpi-metric">
+          <div class="kpi-label">${esc(tr.kpis.evr)}</div>
+          <div class="kpi-value">${m.evrActual.toFixed(4)}<span class="kpi-max">/ ${m.evrMaxThisRun.toFixed(4)}</span></div>
+          <div class="kpi-bar"><div class="kpi-bar-fill ${scoreTone(m.evrPctOfCeiling)}" style="width:${Math.min(100, m.evrPctOfCeiling).toFixed(1)}%"></div></div>
+          <div class="kpi-sub">${esc(tr.kpis.evrSub(m.evrPctOfCeiling.toFixed(1)))}</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">${esc(tr.kpis.timeCost)}</div>
+          <div class="kpi-value">${esc(rtVal)}</div>
+          <div class="kpi-sub">${esc(costVal)} · ${esc((d.tokens_used ?? 0).toLocaleString())} tokens</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">${esc(tr.kpis.rec)}</div>
+          <div class="kpi-value">${esc(translateDecision(rec.decision))}</div>
+          <div class="kpi-sub">${esc(tr.kpis.confLabel(translateConfidence(rec.confidence)))}</div>
+        </div>
       `;
 
-      renderReadingAid(d, counts);
+      renderMetricsExplainer(m);
+      renderReadingAid(d, counts, m);
 
       document.getElementById("paperIdLabel").textContent = d.paper_id || "—";
       document.getElementById("paperTitleLabel").textContent = d.title || "—";
@@ -1590,9 +1923,9 @@
       document.getElementById("mainClaimsList").innerHTML = claims.length
         ? claims.map(mc => `
             <div style="padding:10px 0;border-bottom:1px solid var(--border);">
-              <div style="font-weight:600;font-size:0.93rem;margin-bottom:5px;">
+              <div style="font-weight:600;font-size:0.92rem;margin-bottom:5px;">
                 ${esc(mc.number)}. ${esc(mc.claim)}
-                ${mc.quantitative_values && mc.quantitative_values.length ? `<span style="color:var(--muted);font-weight:400;font-size:0.84rem;"> (${esc(mc.quantitative_values.join(", "))})</span>` : ""}
+                ${mc.quantitative_values && mc.quantitative_values.length ? `<span style="color:var(--muted);font-weight:400;font-size:0.83rem;"> (${esc(mc.quantitative_values.join(", "))})</span>` : ""}
               </div>
               ${renderCitation(mc.source_citation)}
             </div>
@@ -1648,7 +1981,7 @@
           : "";
         const citesHtml = ev.citations && ev.citations.length
           ? `<ul class="cite-list">${ev.citations.map(c => `<li>${renderCitation(c)}</li>`).join("")}</ul>`
-          : `<div style="font-size:0.82rem;color:var(--muted);">${esc(tr.empty.noCitations)}</div>`;
+          : `<div style="font-size:0.81rem;color:var(--muted);">${esc(tr.empty.noCitations)}</div>`;
         return `
           <div class="evidence-item v-${cls}">
             <div class="evidence-head">
@@ -1666,16 +1999,16 @@
     function renderTelemetry(tel) {
       currentTelemetry = tel;
       const tr = t().telemetry;
-      const cir = typeof tel.citation_integrity_rate === "number" ? (tel.citation_integrity_rate * 100).toFixed(1) + "%" : "—";
+      const cir100 = typeof tel.citation_integrity_rate === "number" ? (tel.citation_integrity_rate * 100).toFixed(1) : null;
       const avgEvr = typeof tel.avg_evidence_value_per_resource === "number" ? tel.avg_evidence_value_per_resource.toFixed(4) : "—";
       const colEvr = typeof tel.collection_evr === "number" ? tel.collection_evr.toFixed(4) : "—";
 
       document.getElementById("telemetryKpis").innerHTML = `
         <div class="kpi"><div class="kpi-label">${esc(tr.kpis.dossiers)}</div><div class="kpi-value">${esc(tel.dossiers_generated)} / ${esc(tel.total_papers)}</div><div class="kpi-sub">${esc(tr.kpis.mode)}: ${esc(tel.mode)}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.time)}</div><div class="kpi-value">${typeof tel.total_runtime_seconds === "number" ? tel.total_runtime_seconds.toFixed(2) + " s" : "—"}</div><div class="kpi-sub">${esc(tel.total_tokens ?? 0)} tokens</div></div>
+        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.time)}</div><div class="kpi-value">${typeof tel.total_runtime_seconds === "number" ? tel.total_runtime_seconds.toFixed(2) + " s" : "—"}</div><div class="kpi-sub">${esc((tel.total_tokens ?? 0).toLocaleString())} tokens</div></div>
         <div class="kpi"><div class="kpi-label">${esc(tr.kpis.cost)}</div><div class="kpi-value">$${typeof tel.estimated_cost_usd === "number" ? tel.estimated_cost_usd.toFixed(4) : "0.0000"}</div><div class="kpi-sub">${esc(tr.kpis.costSub)}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.cir)}</div><div class="kpi-value">${esc(cir)}</div><div class="kpi-sub">${esc(tr.kpis.cirSub(tel.total_citations_verified ?? 0, tel.total_citations_stripped ?? 0))}</div></div>
-        <div class="kpi"><div class="kpi-label">${esc(tr.kpis.evr)}</div><div class="kpi-value">${esc(avgEvr)}</div><div class="kpi-sub">${esc(tr.kpis.evrSub(colEvr))}</div></div>
+        <div class="kpi kpi-metric"><div class="kpi-label">${esc(tr.kpis.cir)}</div><div class="kpi-value">${cir100 !== null ? `${cir100}<span class="kpi-max">/ 100</span>` : "—"}</div><div class="kpi-sub">${esc(tr.kpis.cirSub(tel.total_citations_verified ?? 0, tel.total_citations_stripped ?? 0))}</div></div>
+        <div class="kpi kpi-metric"><div class="kpi-label">${esc(tr.kpis.evr)}</div><div class="kpi-value">${esc(avgEvr)}</div><div class="kpi-sub">${esc(tr.kpis.evrSub(colEvr))}</div></div>
       `;
 
       document.getElementById("telemetryMeta").innerHTML = `
@@ -1702,7 +2035,7 @@
               <td>${esc(r.claims)}</td>
               <td><code>${esc(JSON.stringify(r.verdicts || {}))}</code></td>
               <td><strong>${esc(translateDecision(r.recommendation))}</strong> (${esc(translateConfidence(r.confidence))})</td>
-              <td>${typeof r.citation_integrity_rate === "number" ? (r.citation_integrity_rate * 100).toFixed(1) + "%" : "—"}</td>
+              <td>${typeof r.citation_integrity_rate === "number" ? (r.citation_integrity_rate * 100).toFixed(1) + "/100" : "—"}</td>
               <td>${typeof r.evr === "number" ? r.evr.toFixed(4) : "—"}</td>
               <td>${typeof r.runtime_s === "number" ? r.runtime_s.toFixed(2) : "—"}</td>
               <td>$${typeof r.cost_usd === "number" ? r.cost_usd.toFixed(5) : "0.00000"}</td>
@@ -1751,19 +2084,16 @@
       const tr = t();
       document.title = tr.pageTitle;
 
-      // Active lang button
       document.querySelectorAll("#langToggle .lang-btn").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.lang === currentLang);
       });
 
-      // Nav & theme button
       document.getElementById("navGuide").textContent = tr.navGuide;
       document.getElementById("navGlossary").textContent = tr.navGlossary;
       document.getElementById("navNotebook").textContent = tr.navNotebook;
       const isDark = document.documentElement.getAttribute("data-theme") === "dark";
       document.getElementById("themeToggle").textContent = isDark ? tr.themeLight : tr.themeDark;
 
-      // Hero & Dropzone
       document.getElementById("heroBadges").innerHTML = tr.badges
         .map(b => `<span class="pill${b.accent ? " accent" : ""}">${esc(b.text)}</span>`).join("");
       document.getElementById("heroTitle").textContent = tr.heroTitle;
@@ -1774,13 +2104,11 @@
       document.getElementById("demoBtn").textContent = tr.demoBtn;
       document.getElementById("privacyText").innerHTML = tr.privacyText;
 
-      // Main Tabs
       document.getElementById("tabBtnDossier").textContent = tr.tabs.dossier;
       document.getElementById("tabBtnTelemetry").textContent = tr.tabs.telemetry;
       document.getElementById("tabBtnQuickstart").textContent = tr.tabs.quickstart;
       document.getElementById("tabBtnGlossary").textContent = tr.tabs.glossary;
 
-      // Dossier section titles
       document.getElementById("sec1Heading").innerHTML = `<span class="section-num">1</span>${esc(tr.sections.s1)}`;
       document.getElementById("sec2Heading").innerHTML = `<span class="section-num">2</span>${esc(tr.sections.s2)}`;
       document.getElementById("sec3Heading").innerHTML = `<span class="section-num">3</span>${esc(tr.sections.s3)}`;
@@ -1805,14 +2133,12 @@
       document.getElementById("sec6Heading").innerHTML = `<span class="section-num">6</span>${esc(tr.sections.s6)}`;
       document.getElementById("sec7Heading").innerHTML = `<span class="section-num">7</span>${esc(tr.sections.s7)}`;
 
-      // Telemetry headers
       document.getElementById("telMetaHeading").textContent = tr.telemetry.metaHeading;
       document.getElementById("telTableHeading").textContent = tr.telemetry.tableHeading;
       ["thTelPaper", "thTelClaims", "thTelVerdicts", "thTelRec", "thTelCir", "thTelEvr", "thTelRuntime", "thTelCost"].forEach((id, i) => {
         document.getElementById(id).textContent = tr.telemetry.headers[i];
       });
 
-      // Quickstart
       document.getElementById("qsHeading").textContent = tr.quickstart.heading;
       document.getElementById("qsPill").textContent = tr.quickstart.pill;
       document.getElementById("qsIntro").innerHTML = tr.quickstart.intro;
@@ -1820,15 +2146,12 @@
       document.getElementById("copyCodeBtn").textContent = tr.quickstart.copy;
       document.getElementById("qsFooterHint").innerHTML = tr.quickstart.footerHint;
 
-      // Glossary
       document.getElementById("glossaryHeading").textContent = tr.glossary.heading;
       document.getElementById("glossarySearch").placeholder = tr.glossary.placeholder;
 
-      // Footer
       document.getElementById("footerLeft").innerHTML = tr.footerLeft;
       document.getElementById("footerRight").innerHTML = tr.footerRight;
 
-      // If showing built-in demo, swap seamlessly between DEMO_DOSSIER_ES and DEMO_DOSSIER_EN
       if (!isCustomDossier) {
         currentDossier = currentLang === "es" ? DEMO_DOSSIER_ES : DEMO_DOSSIER_EN;
       }
@@ -1948,7 +2271,9 @@
     const themeBtn = document.getElementById("themeToggle");
     themeBtn.addEventListener("click", () => {
       const dark = document.documentElement.getAttribute("data-theme") === "dark";
-      document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+      currentTheme = dark ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", currentTheme);
+      try { localStorage.setItem("nebula_viewer_theme", currentTheme); } catch (_) {}
       themeBtn.textContent = dark ? t().themeDark : t().themeLight;
     });
 

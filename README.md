@@ -3,46 +3,62 @@
 > **Parte del ecosistema abierto de Nebula** · *Democratizamos el acceso a la ciencia verificable para reducir la brecha tecnológica entre lo rural y lo urbano.*  
 > **Creemos que la IA debe servir para la buena vida.**
 >
-> **Nuestra tesis:** no basta con resumir un artículo con IA. Cada afirmación debe comprobarse contra los datos y el código reales, y el reporte debe mostrar la evidencia exacta, línea por línea.
+> **Nuestra tesis:** la ciencia no se valida por el prestigio de la revista ni por un resumen complaciente de IA. Cada afirmación debe comprobarse contra los datos y el código reales, mostrando la evidencia exacta línea por línea — y declarando con honestidad cuándo algo **no se puede verificar**.
+
+| Indicador Verificado | Resultado Real Medido |
+|---|---|
+| **Colección Oficial Starter (5 papers, 38 archivos, 45.32 MB)** | **5 / 5** dossiers · discrepancias reales comprobadas en **4 / 5** (*NEJM, Science, PNAS, Nature*) |
+| **Citas fabricadas en salida (`CitationGuard`)** | **0%** (verificación literal determinista, preserva signos, decimales, negaciones y `≤`/`≥`/`≠`) |
+| **Velocidad y costo de procesamiento** | **`~34.3 s` y `~USD$ 0.12 / paper`** en modo `hybrid` · **`USD$ 0.00 / paper`** en modo local `deterministic` |
+| **Seguridad y cumplimiento de reglas** | Recuperación segura **Regla 5(a)(ii)** + firewall duro **Regla 5(b)** + sandbox **PEP 578** + **208 tests en verde** |
+| **Accesibilidad y licencia** | **[Visor Interactivo Bilingüe ES/EN (`docs/index.html`)](./docs/index.html)** 100% local · **[Guía No-Code](./docs/GUIA_RAPIDA_NO_CODE.md)** · **[Licencia MIT](./LICENSE)** |
 
 ---
 
-## ¿Qué hace esta herramienta? (Explicado en 30 segundos, sin jerga)
+## 1. El Problema: Crisis de Reproducibilidad, Sesgo de Autoridad y Brecha Rural–Urbana
 
-Casi todas las herramientas de IA sobre artículos científicos hacen lo mismo: **resumen el PDF y te dan la razón**, aunque el artículo tenga errores de cálculo, tablas inconsistentes o datos faltantes.
+La ciencia moderna enfrenta tres fallas estructurales que las herramientas actuales de IA están agravando en lugar de resolver:
 
-**Nebula Paper Auditor hace lo contrario:** actúa como un **revisor científico riguroso y reproducible**. Le entregas una carpeta con artículos científicos (`.pdf`), sus tablas (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.rda` de R), suplementos y código (`.py`, `.R`, `.ipynb`) —o incluso una carpeta que contenga **solo el PDF**— y el sistema hace 5 cosas automáticamente:
-
-1. **Lee todos los documentos locales y recupera recursos públicos citados por el propio paper (Reglas 5.a.i y 5.a.ii):** extrae el cuerpo íntegro del PDF hasta 85,000 caracteres sin cortar resultados al omitir la bibliografía, recupera títulos reales por tamaño de fuente, aplica OCR local 100% offline con Tesseract en escaneos antiguos cuando está disponible, y —si el artículo cita datasets públicos o repositorios (`GitHub`, `GitLab`, `Zenodo`, `Figshare`, `OSF`, `Dryad`, `NCBI GEO`, URLs directas de datos)— los descarga en un directorio temporal aislado (`fetched/`) con protección anti-SSRF y anti-Zip/Tar-Slip, manteniendo un **firewall duro contra búsqueda web y evaluaciones de terceros (Regla 5.b)**. Además lee Excel pesados de 23 MB, `.xls` heredados y binarios `.rda` de R registrando huellas `SHA-256`.
-2. **Re-ejecuta el análisis en un laboratorio aislado (*sandbox*):** corre el código incluido por los autores (o recuperado bajo `fetched/`) y además genera y ejecuta scripts Python reproducibles para recalcular conteos, porcentajes, pruebas estadísticas y revisar si existen erratas suministradas en la carpeta oficial (Regla 5.a.i).
-3. **Bloquea cualquier cita inventada (`CitationGuard`):** antes de escribir el reporte final, cada cita (`paper_id | archivo | página/hoja/línea | frase literal`) se verifica de forma determinista contra los archivos originales y `fetched/` (preservando signos, decimales, negaciones y operadores matemáticos `≤`/`⩽`/`≥`/`⩾`/`≠`). Si una frase no existe textualmente, se elimina. **0% citas inventadas.**
-4. **Distingue honestamente lo que NO se puede verificar:** si faltan datos crudos, el portal es de acceso controlado (`dbGaP`, `Synapse`, `EGA`) o falta código, nunca adivina ni "rellena" — marca explícitamente la afirmación como **`Cannot be assessed`** y separa los **problemas documentados** de la **información faltante**.
-5. **Genera un Dossier completo por paper + un Resumen de toda la colección**, incluyendo estudios que comparten datos, hallazgos contradictorios y el puntaje de eficiencia **`EVR`** (*Evidence Value per Resource*).
-
-> **¿No programas o prefieres un manual paso a paso sin tecnicismos?**  
-> Empieza aquí: **[Guía Rápida (No-Code / Low-Code)](./docs/GUIA_RAPIDA_NO_CODE.md)** · **[Glosario para Principiantes](./docs/GLOSARIO.md)**  
-> O ejecútalo en 1 clic desde Kaggle / Colab: **[Notebook Reproducible (`notebooks/run_paper_auditor.ipynb`)](./notebooks/run_paper_auditor.ipynb)**
+1. **La crisis de reproducibilidad es real — incluso en revistas de élite:**
+   - En la encuesta de ***Nature*** a 1,576 investigadores (*Baker, M., Nature 533, 452–454, 2016*), **más del 70%** falló al intentar reproducir experimentos de otros científicos.
+   - En auditorías de compartición de datos (*Gabelica et al., Journal of Clinical Epidemiology 150, 33–41, 2022*), **~93% de los autores** que escribieron *"data available upon reasonable request"* nunca entregaron sus datos crudos al ser contactados.
+   - Incluso en revistas de referencia (*Nature*, *Science*, *NEJM*, *PNAS*, *Wiley*), los artículos publicados con frecuencia omiten tablas crudas/scripts o presentan discrepancias numéricas entre el texto y sus propios suplementos (como verificamos computacionalmente en 4 de los 5 papers oficiales de este desafío).
+2. **La IA convencional cae en el sesgo de autoridad:**  
+   Casi todas las herramientas de IA sobre PDFs científicos hacen lo mismo: **resumen el artículo y te dan la razón**, asumiendo que si viene de una revista prestigiosa todo es correcto — e incluso fabricando citas o porcentajes que no existen en el archivo original.
+3. **La brecha tecnológica entre lo rural y lo urbano:**  
+   Un gran centro de investigación puede sostener equipos dedicados a auditar tablas de 23 MB, abrir binarios `.rda` de R y re-ejecutar estadísticas. Una cooperativa agrícola rural, un hospital regional, un investigador latinoamericano o un estudiante independiente **no tiene ese equipo**.
 
 ---
 
-## Por qué existe Nebula
+## 2. La Solución: Auditoría Científica sin Sesgo de Prestigio
 
-Un centro de investigación con presupuesto millonario tiene equipos enteros para auditar papers, validar tablas y re-ejecutar estadísticas. Un investigador universitario en Latinoamérica, una cooperativa agrícola rural, un hospital regional o un estudiante independiente **no tiene ese equipo**.
+**Nebula Paper Auditor** actúa como un **revisor científico computacional y reproducible**, disponible desde **`USD$ 0.00`** en cualquier laptop hasta auditorías profundas de **`~USD$ 0.12 / paper`**.
 
-El objetivo de **Nebula** es llevar ese mismo nivel de rigor científico y trazabilidad verificable a cualquier persona, **incluso con $0 de presupuesto** (modo `deterministic` 100% local y gratuito) o por **~12 centavos de dólar por paper** (modo `hybrid` con reproducción computacional completa). Las decisiones quedan documentadas y cada cita se verifica de forma literal antes de mostrarla.
+Le entregas una carpeta con artículos científicos (`.pdf`), sus tablas (`.xlsx`, `.xls`, `.csv`, `.tsv`, `.rda` de R), suplementos y código (`.py`, `.R`, `.ipynb`) —o incluso una carpeta que contenga **solo el PDF**— y el sistema ejecuta 5 garantías verificables:
+
+1. **Ingesta local paralela + recuperación de datos citados por el paper (Reglas 5.a.i y 5.a.ii):** lee el cuerpo íntegro del PDF hasta 85,000 caracteres sin cortar resultados al omitir la bibliografía, recupera títulos reales por tamaño de fuente, aplica OCR local 100% offline con Tesseract en escaneos antiguos cuando está disponible, y —si el artículo cita datasets públicos o repositorios (`GitHub`, `GitLab`, `Zenodo`, `Figshare`, `OSF`, `Dryad`, `NCBI GEO`, URLs directas de datos)— los descarga en un directorio aislado (`fetched/`) con protección anti-SSRF y anti-Zip/Tar-Slip, manteniendo un **firewall duro contra búsqueda web y reseñas de terceros (Regla 5.b)**. Además lee Excel pesados de 23 MB (motor Rust `python-calamine`), `.xls` heredados y binarios `.rda` de R registrando huellas `SHA-256`.
+2. **Re-ejecución computacional en laboratorio aislado (*sandbox* PEP 578):** ejecuta scripts incluidos por los autores (o recuperados en `fetched/`) y sintetiza scripts Python reproducibles para recalcular conteos, porcentajes, pruebas estadísticas y revisar erratas de la carpeta oficial (Regla 5.a.i) sin acceso a internet ni credenciales.
+3. **Cero citas inventadas (`CitationGuard` determinista):** antes de escribir el reporte final, cada cita (`paper_id | archivo | página/hoja/línea | frase literal`) se comprueba textualmente contra los archivos reales y `fetched/` (preservando signos, decimales, negaciones y operadores `≤`/`⩽`/`≥`/`⩾`/`≠`). Si no existe literalmente, se elimina.
+4. **Honestidad científica sin sesgo de revista:** si un artículo —incluso publicado en *Nature* o *Wiley*— llega solo en PDF sin datos crudos ni código (o detrás de un portal controlado como `dbGaP`, `Synapse` o `EGA`), el auditor **nunca adivina ni aprueba a ciegas**: marca las afirmaciones no reproducibles como **`Cannot be assessed`**, separa estrictamente los **problemas documentados** de la **información faltante** y emite **`Major revision` con certeza `Low`** pidiendo los datos para verificarlo.
+5. **Dossier de 7 secciones + Resumen de Colección + Visor Bilingüe (`docs/index.html`):** entrega reportes en Markdown/JSON, comparativa cross-paper (estudios que comparten datos y hallazgos contradictorios) y un **visor web 100% local y responsive en modo oscuro** (`Español / English`) con lectura guiada para principiantes.
+
+> **¿No programas o prefieres empezar sin tecnicismos?**  
+> - **[Guía Rápida Paso a Paso (No-Code / Low-Code, incluye Windows Git Bash)](./docs/GUIA_RAPIDA_NO_CODE.md)**  
+> - **[Visor Interactivo Bilingüe (`docs/index.html`)](./docs/index.html)** *(100% local en tu navegador · GitHub Pages al publicar)*  
+> - **[Glosario para Principiantes](./docs/GLOSARIO.md)** · **[Notebook 1-Clic (Kaggle / Colab)](./notebooks/run_paper_auditor.ipynb)**
 
 ---
 
-## Inicio Rápido en 1 Solo Comando (Reproducibilidad Total)
+## 3. Inicio Rápido en 1 Solo Comando (Reproducibilidad Total)
 
-Funciona en **Linux**, **macOS**, **Windows** o **Kaggle Notebooks** (Python 3.11+). Elige tu sistema, copia y pega:
+Funciona en **Linux**, **macOS**, **Windows (Git Bash / PowerShell / CMD)** o **Kaggle Notebooks** (Python 3.11+). Elige tu sistema, copia y pega:
 
 #### Linux
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
-cp .env.example .env   # Opcional: si no agregas claves API, corre 100% GRATIS ($0.00)
+cp .env.example .env   # Opcional: sin claves API corre 100% GRATIS ($0.00)
 python -m paper_auditor --collection /ruta/a/tu_coleccion --output ./outputs
 ```
 
@@ -51,8 +67,18 @@ python -m paper_auditor --collection /ruta/a/tu_coleccion --output ./outputs
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e .
-cp .env.example .env   # Opcional: si no agregas claves API, corre 100% GRATIS ($0.00)
+cp .env.example .env   # Opcional: sin claves API corre 100% GRATIS ($0.00)
 python -m paper_auditor --collection /Users/tu_usuario/tu_coleccion --output ./outputs
+```
+
+#### Windows — Git Bash *(recomendado para principiantes — [descargar gratis](https://git-scm.com/downloads/win))*
+```bash
+# Clic derecho dentro de la carpeta descomprimida -> "Open Git Bash here"
+py -m venv .venv
+source .venv/Scripts/activate
+pip install -e .
+python -m paper_auditor --collection "C:/ruta/a/tu_coleccion" --output ./outputs --mode deterministic
+start docs/index.html   # Abre el visor interactivo en tu navegador
 ```
 
 #### Windows (PowerShell)
@@ -60,19 +86,19 @@ python -m paper_auditor --collection /Users/tu_usuario/tu_coleccion --output ./o
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e .
-Copy-Item .env.example .env   # Opcional: si no agregas claves API, corre 100% GRATIS ($0.00)
+Copy-Item .env.example .env   # Opcional: sin claves API corre 100% GRATIS ($0.00)
 python -m paper_auditor --collection "C:\ruta\a\tu_coleccion" --output .\outputs
 ```
 
-*(En Windows **CMD**, usa `.venv\Scripts\activate.bat` y `copy .env.example .env`. Puedes cambiar `./outputs` por el nombre de carpeta que prefieras. Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`; para desactivar también la descarga de recursos citados por el paper, añade `--no-fetch-resources`, o `--fetch-resources` para activarla en modo determinista. Para activar el modo `hybrid`, solo exporta **`ANTHROPIC_API_KEY`** —modelos `claude-haiku-5-5` y `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
+*(En Windows **CMD**, usa `.venv\Scripts\activate.bat` y `copy .env.example .env`. Para forzar el modo 100% local y gratuito `$0.00`, añade `--mode deterministic`; para activar o desactivar la descarga de recursos citados por el paper usa `--fetch-resources` / `--no-fetch-resources`. Para el modo profundo `hybrid`, solo exporta **`ANTHROPIC_API_KEY`** —`claude-haiku-5-5` + `claude-sonnet-5`— o **`GEMINI_API_KEY`** como respaldo automático con `gemini-3.5-flash-lite`.)*
 
 ### Qué archivos genera automáticamente
 
 ```text
 outputs/
 ├── dossiers/
-│   ├── <paper_id>_dossier.md       # Dossier oficial de 7 secciones (1 por paper, veredictos Verified / Contradicted / Cannot be assessed)
-│   └── <paper_id>_dossier.json     # Versión estructurada auditable por máquina
+│   ├── <paper_id>_dossier.md       # Dossier oficial de 7 secciones (veredictos Verified / Contradicted / Cannot be assessed)
+│   └── <paper_id>_dossier.json     # Versión estructurada (arrástrala a docs/index.html para lectura visual en español)
 ├── reproduction_scripts/
 │   ├── <paper_id>_data_profile.py  # Script determinista de perfilado y verificación de tablas
 │   └── <paper_id>_verify.py        # Script Python reproducible generado y ejecutado en sandbox
@@ -84,31 +110,35 @@ outputs/
 
 ---
 
-## Métrica de Eficiencia `EVR` (*Evidence Value per Resource*) — Heredada de Nebula
+## 4. Los 3 Indicadores Auditables de Nebula: `CIR`, Calidad (`Q`) y `EVR`
 
 En Nebula creemos que **no gana quien quema más tokens ni paga la factura más alta de IA: gana quien produce mejor evidencia verificable usando menos recursos** (ver [RESOURCE_POLICY.md](./RESOURCE_POLICY.md)).
 
-Cada dossier y cada colección calcula automáticamente dos métricas auditables:
+Cada dossier y cada colección calcula automáticamente **3 métricas transparentes**:
 
-1. **Tasa de Integridad de Citas (`CIR`):**
+1. **Tasa de Integridad de Citas (`CIR`, escala `0–100`):**
    ```text
-   CIR = Citas literales verificadas / (Citas verificadas + Citas eliminadas por no existir)
+   CIR = Citas literales verificadas / (Citas verificadas + Citas eliminadas) × 100
    ```
-2. **Valor de Evidencia por Recurso (`EVR`):**
+2. **Calidad de Evidencia (`Q`, escala `0–100`):** combina fidelidad textual (70%) + reproducción real en código en el sandbox (30%), y resta penalización extra (`-25%`) por cada cita sin respaldo literal:
    ```text
-                        Claims evaluados × Calidad de evidencia
+   Q = clamp[0, 1]( CIR × (0.7 + 0.3 × Tasa_Sandbox) − 0.25 × (1 − CIR) ) × 100
+   ```
+3. **Valor de Evidencia por Recurso (`EVR`, ratio de eficiencia tipo *km/gal*):**
+   ```text
+                        Claims con evidencia citada × Q
    EVR = ───────────────────────────────────────────────────────────────────────────
           1  +  (Tokens / 1,000)  +  Llamadas LLM  +  (Costo USD × 100)
    ```
-   *Donde `Calidad de evidencia = CIR × (0.7 + 0.3 × Tasa de scripts exitosos en sandbox) − 0.25 × (1 − CIR)`.*
+   *(En el visor interactivo `docs/index.html`, el `EVR` se muestra tanto como porcentaje de su techo teórico para esa corrida `Claims / D` en escala `0–100` como en su ratio real exacto.)*
 
 ### Comparativa real (paper de 8 claims verificables, 2 scripts en sandbox)
 
 | Enfoque | Llamadas LLM | Tokens | Citas inventadas | Costo USD | `CIR` | **`EVR`** | Resultado |
 |---|---:|---:|---:|---:|---:|---:|---|
-| **RAG típico (LLM para todo, sin sandbox)** | 25 | 90,000 | 4 | $0.45 | 75.0% | **0.028** | Más costo, más tokens y citas sin verificar |
-| **Nebula `hybrid` (Haiku 5.5 + Sonnet 5 + Sandbox)** | **2** | 44,205 | **0** | **$0.08** | **100.0%** | **0.145** | **5.2× más evidencia por recurso + reproducción verificada** |
-| **Nebula `deterministic` (100% local, gratis)** | **0** | **0** | **0** | **$0.00** | **100.0%** | **8.000** | **Costo $0.00, auditable y en segundos** |
+| **RAG típico (LLM para todo, sin sandbox)** | 25 | 90,000 | 4 | $0.45 | 75.0/100 | **0.028** | Más costo, más tokens y citas sin verificar |
+| **Nebula `hybrid` (Haiku 5.5 + Sonnet 5 + Sandbox)** | **2** | 44,205 | **0** | **$0.08** | **100.0/100** | **0.145** | **5.2× más evidencia por recurso + reproducción verificada** |
+| **Nebula `deterministic` (100% local, gratis)** | **0** | **0** | **0** | **$0.00** | **100.0/100** | **8.000** | **Costo $0.00, auditable y en segundos** |
 
 ---
 

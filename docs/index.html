@@ -962,6 +962,7 @@
         <div class="os-tabs" id="osTabs">
           <button class="filter-btn active" data-os="linux" type="button">Linux</button>
           <button class="filter-btn" data-os="macos" type="button">macOS</button>
+          <button class="filter-btn" data-os="win_gitbash" type="button">Windows (Git Bash)</button>
           <button class="filter-btn" data-os="win_ps" type="button">Windows (PowerShell)</button>
           <button class="filter-btn" data-os="win_cmd" type="button">Windows (CMD)</button>
           <button class="filter-btn" data-os="kaggle" id="osBtnKaggle" type="button">Kaggle / Colab (1 Clic)</button>
@@ -1621,6 +1622,7 @@
       es: {
         linux: `# 1) Instalar (solo la primera vez)\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -e .\n\n# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)\npython -m paper_auditor --collection /ruta/a/carpeta_de_papers --output ./outputs --mode deterministic`,
         macos: `# 1) Instalar (solo la primera vez)\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -e .\n\n# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)\npython -m paper_auditor --collection /Users/tu_usuario/carpeta_de_papers --output ./outputs --mode deterministic`,
+        win_gitbash: `# Descarga Git Bash gratis en https://git-scm.com/downloads/win\n# Clic derecho dentro de la carpeta descomprimida -> "Open Git Bash here"\n\n# 1) Instalar (solo la primera vez)\npy -m venv .venv\nsource .venv/Scripts/activate\npip install -e .\n\n# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)\npython -m paper_auditor --collection "C:/Users/tu_usuario/Downloads/mis_papers" --output ./outputs --mode deterministic\n\n# 3) Abrir este visor localmente\nstart docs/index.html`,
         win_ps: `# 1) Instalar (solo la primera vez)\npy -m venv .venv\n.\\.venv\\Scripts\\Activate.ps1\npip install -e .\n\n# 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)\npython -m paper_auditor --collection "C:\\ruta\\a\\carpeta_de_papers" --output .\\outputs --mode deterministic`,
         win_cmd: `py -m venv .venv\n.venv\\Scripts\\activate.bat\npip install -e .\npython -m paper_auditor --collection "C:\\ruta\\a\\carpeta_de_papers" --output .\\outputs --mode deterministic`,
         kaggle: `# Abre notebooks/run_paper_auditor.ipynb en Kaggle o Google Colab y pulsa "Run All":\n!pip -q install git+https://github.com/Nhilson73/nebula-paper-auditor.git\n!python -m paper_auditor --collection /kaggle/input/tu_coleccion --output ./outputs`
@@ -1628,6 +1630,7 @@
       en: {
         linux: `# 1) Install (first time only)\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -e .\n\n# 2) Audit any folder of papers ($0.00 in deterministic mode)\npython -m paper_auditor --collection /path/to/papers_folder --output ./outputs --mode deterministic`,
         macos: `# 1) Install (first time only)\npython3 -m venv .venv\nsource .venv/bin/activate\npip install -e .\n\n# 2) Audit any folder of papers ($0.00 in deterministic mode)\npython -m paper_auditor --collection /Users/your_user/papers_folder --output ./outputs --mode deterministic`,
+        win_gitbash: `# Download Git Bash free at https://git-scm.com/downloads/win\n# Right-click inside the extracted folder -> "Open Git Bash here"\n\n# 1) Install (first time only)\npy -m venv .venv\nsource .venv/Scripts/activate\npip install -e .\n\n# 2) Audit any folder of papers ($0.00 in deterministic mode)\npython -m paper_auditor --collection "C:/Users/your_user/Downloads/my_papers" --output ./outputs --mode deterministic\n\n# 3) Open this viewer locally\nstart docs/index.html`,
         win_ps: `# 1) Install (first time only)\npy -m venv .venv\n.\\.venv\\Scripts\\Activate.ps1\npip install -e .\n\n# 2) Audit any folder of papers ($0.00 in deterministic mode)\npython -m paper_auditor --collection "C:\\path\\to\\papers_folder" --output .\\outputs --mode deterministic`,
         win_cmd: `py -m venv .venv\n.venv\\Scripts\\activate.bat\npip install -e .\npython -m paper_auditor --collection "C:\\path\\to\\papers_folder" --output .\\outputs --mode deterministic`,
         kaggle: `# Open notebooks/run_paper_auditor.ipynb in Kaggle or Google Colab and click "Run All":\n!pip -q install git+https://github.com/Nhilson73/nebula-paper-auditor.git\n!python -m paper_auditor --collection /kaggle/input/your_collection --output ./outputs`

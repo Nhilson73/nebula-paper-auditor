@@ -54,23 +54,37 @@ pip install -e .
 python -m paper_auditor --collection /Users/tu_usuario/carpeta_de_papers --output ./outputs --mode deterministic
 ```
 
-#### Windows (PowerShell o Git Bash)
-> **¿Cómo abrir la terminal dentro de la carpeta en Windows?** Extrae primero el `.zip` (clic derecho → *Extraer todo...*), entra a la carpeta descomprimida, haz clic en la **barra de dirección** de arriba, escribe `powershell` y presiona **Enter** *(o haz clic derecho en un espacio vacío → **Open Git Bash here**)*.
-
-```powershell
-# PowerShell — 1) Instalar (solo la primera vez)
+#### Windows — Paso a paso recomendado con Git Bash (evita bloqueos de PowerShell)
+Si nunca has usado una terminal en Windows, **Git Bash** es la forma más limpia y sin errores:
+1. Instala **Python 3.11+** gratis desde [python.org/downloads](https://www.python.org/downloads/) *(marca la casilla **"Add Python to PATH"** al instalar)*.
+2. Instala **Git Bash (Git for Windows)** gratis desde [git-scm.com/downloads/win](https://git-scm.com/downloads/win) *(solo dale **Next** a todo hasta finalizar)*.
+3. Descomprime el `.zip` del proyecto (**clic derecho → Extraer todo...**) y entra a la carpeta descomprimida hasta ver `README.md`, `pyproject.toml`, `docs/` y `src/`.
+4. Haz **clic derecho en un espacio vacío** dentro de esa carpeta → **"Open Git Bash here"** *(en Windows 11: clic en "Mostrar más opciones" → "Open Git Bash here")*.
+5. Copia y pega este bloque en la ventana de Git Bash:
+```bash
+# 1) Instalar (solo la primera vez — tarda 1-2 minutos)
 py -m venv .venv
-.\.venv\Scripts\Activate.ps1
+source .venv/Scripts/activate
 pip install -e .
 
 # 2) Auditar cualquier carpeta de papers ($0.00 en modo determinista)
+python -m paper_auditor --collection "C:/Users/tu_usuario/Downloads/mis_papers" --output ./outputs --mode deterministic
+
+# 3) Abrir el visor visual en tu navegador (opcional)
+start docs/index.html
+```
+*(Truco en Git Bash: también puedes escribir `python -m paper_auditor --collection `, arrastrar tu carpeta de PDFs con el ratón directo a la ventana negra para que escriba la ruta sola, y cerrar con ` --output ./outputs --mode deterministic`.)*
+
+#### Windows (alternativa sin Git Bash: PowerShell o CMD)
+Estando dentro de la carpeta descomprimida, haz clic arriba en la **barra de dirección** del Explorador de Windows, escribe `powershell` y presiona **Enter**:
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e .
 python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\outputs --mode deterministic
 ```
-*(Si usas **Git Bash**, usa `source .venv/Scripts/activate` en lugar de `Activate.ps1`. Si PowerShell bloquea scripts, escribe `cmd` + Enter y pega el siguiente bloque:)*
-
-#### Windows (Símbolo del sistema / CMD)
+*(Si PowerShell bloquea la activación de scripts con texto rojo, escribe `cmd` + Enter en esa misma ventana y pega:)*
 ```bat
-py -m venv .venv
 .venv\Scripts\activate.bat
 pip install -e .
 python -m paper_auditor --collection "C:\ruta\a\carpeta_de_papers" --output .\outputs --mode deterministic
